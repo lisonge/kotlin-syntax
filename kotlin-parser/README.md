@@ -68,6 +68,6 @@ There is no root export: import `kotlin-parser/wasm` or `kotlin-parser/editor` e
 
 ## Scope
 
-The current syntax baseline is Kotlin 2.4.21. Parsing and classification are syntactic; this package does not perform compiler type checking or general symbol resolution. Additional exports provide document symbols and limited navigation. See the [architecture](https://github.com/lisonge/kotlin-syntax/blob/main/docs/architecture.md) and [tested compatibility scope](https://github.com/lisonge/kotlin-syntax/blob/main/docs/compatibility.md).
+The current syntax baseline is Kotlin 2.5.0. Parsing and classification are syntactic; this package does not perform compiler type checking or general symbol resolution. Additional exports provide document symbols and limited navigation. See the [architecture](https://github.com/lisonge/kotlin-syntax/blob/main/docs/architecture.md) and [tested compatibility scope](https://github.com/lisonge/kotlin-syntax/blob/main/docs/compatibility.md).
 
 Apache-2.0. See [upstream attribution](https://github.com/lisonge/kotlin-syntax/blob/main/docs/upstream-sources.md). Report issues in the [project repository](https://github.com/lisonge/kotlin-syntax/issues).

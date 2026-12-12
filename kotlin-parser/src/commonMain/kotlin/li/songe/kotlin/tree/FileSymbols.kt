@@ -36,7 +36,7 @@ fun SyntaxNode.fileSymbolsJson(source: String): String {
         if (isConstructor && role == null) return
         val private = inheritedPrivate || modifiers.any { it.kind == "PRIVATE_KEYWORD" || it.kind == "PROTECTED_KEYWORD" }
         val privateScopes = inheritedScopes + if (ownerNode != null && modifiers.any { it.kind == "PRIVATE_KEYWORD" || it.kind == "PROTECTED_KEYWORD" }) listOf(ownerNode) else emptyList()
-        val companion = modifiers.any { it.kind == "COMPANION_KEYWORD" }
+        val companion = node.kind == "OBJECT_DECLARATION" && modifiers.any { it.kind == "COMPANION_KEYWORD" }
         val identifier = node.children.firstOrNull { it.kind == "IDENTIFIER" }
             ?: (if (companion) node.children.firstOrNull { it.kind == "OBJECT_KEYWORD" } else null)
             ?: (if (isConstructor) node.children.firstOrNull { it.kind == "CONSTRUCTOR_KEYWORD" }
@@ -45,6 +45,12 @@ fun SyntaxNode.fileSymbolsJson(source: String): String {
         val name = if (isConstructor) "<init>" else if (companion && identifier.kind != "IDENTIFIER") "Companion" else text(identifier)
         val path = owner + name
         val alternatePaths = aliases.map { it + name }
+        val extension = node.children.any { it.kind == "DOT" }
+        val companionReceiver = if (owner.isEmpty() && node.isCompanionExtension()) {
+            node.children.firstOrNull { it.kind == "TYPE_REFERENCE" }?.navigationPath()?.let { receiver ->
+                ",\"companionReceiver\":" + strings(receiver.map(::text))
+            }.orEmpty()
+        } else ""
         val type = node.declaredTypePath()?.map(::text).orEmpty()
         val constructor = node.constructorPath()?.map(::text).orEmpty()
         val static = ownerKind != "CLASS" || node.kind in setOf("CLASS", "OBJECT_DECLARATION", "TYPEALIAS", "ENUM_ENTRY")
@@ -57,10 +63,12 @@ fun SyntaxNode.fileSymbolsJson(source: String): String {
             .filter { it.kind == "TYPE_PARAMETER" }.mapNotNull { it.children.firstOrNull { c -> c.kind == "IDENTIFIER" }?.let(::text) }
         val expectActual = role?.let { ",\"expectActual\":" + node.expectActualJson(source, it, keyword, typeParameters) }.orEmpty()
         val kind = if (isConstructor) "CONSTRUCTOR" else node.kind
-        declarations.add("""{"name":${jsonString(name)},"kind":${jsonString(kind)},"path":${strings(path)},"aliases":[${alternatePaths.joinToString { strings(it) }}],"private":$private,"privateScopes":[${privateScopes.joinToString { "[${it.start},${it.end}]" }}],"static":$static,"typePath":${strings(type)},"constructorPath":${strings(constructor)},"parameters":[${parameters.joinToString()}],"extension":${node.children.any { it.kind == "DOT" }},"start":${node.start},"end":${node.end},"nameStart":${identifier.start},"nameEnd":${identifier.end}$expectActual}""")
+        declarations.add("""{"name":${jsonString(name)},"kind":${jsonString(kind)},"path":${strings(path)},"aliases":[${alternatePaths.joinToString { strings(it) }}],"private":$private,"privateScopes":[${privateScopes.joinToString { "[${it.start},${it.end}]" }}],"static":$static,"typePath":${strings(type)},"constructorPath":${strings(constructor)},"parameters":[${parameters.joinToString()}],"extension":$extension$companionReceiver,"start":${node.start},"end":${node.end},"nameStart":${identifier.start},"nameEnd":${identifier.end}$expectActual}""")
         if (node.kind == "OBJECT_DECLARATION" || node.kind == "CLASS") {
             val memberAliases = alternatePaths + if (companion) listOf(owner) else emptyList()
-            node.children.firstOrNull { it.kind == "CLASS_BODY" }?.children?.forEach { collect(it, path, node.kind, private, memberAliases, node, privateScopes, role, typeParameters) }
+            node.forEachClassMember { member, block ->
+                collect(member, path, block?.kind ?: node.kind, private, memberAliases, node, privateScopes, role, typeParameters)
+            }
             node.children.firstOrNull { it.kind == "PRIMARY_CONSTRUCTOR" }?.let { primary ->
                 collect(primary, path, node.kind, private, emptyList(), node, privateScopes, role, typeParameters)
                 primary.children.firstOrNull { it.kind == "VALUE_PARAMETER_LIST" }?.children?.forEach { collect(it, path, node.kind, private, emptyList(), node, privateScopes, role, typeParameters) }

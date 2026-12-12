@@ -57,7 +57,7 @@ for (const match of actionSource.matchAll(/case (\d+):\s*\{([\s\S]*?)\}\s*\/\/ f
   actions += `        ${match[1]} -> { ${body.trim()} }\n`;
   count++;
 }
-if (count !== 108) throw new Error(`Expected 108 actions, found ${count}`);
+if (count !== 109) throw new Error(`Expected 109 actions, found ${count}`);
 actions += '        else -> error("No lexer match: " + action)\n    }\n    return null\n}\n\n';
 actions += states.map(m => `internal const val ${m[1]} = ${m[2]}`).join('\n') + '\n';
 actions += `internal val LEX_STATES = intArrayOf(${lexStates.trim().replace(/,\s*$/, '')})\n`;

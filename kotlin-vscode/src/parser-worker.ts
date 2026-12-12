@@ -49,14 +49,16 @@ port.on('message', (message: Request) => {
       return;
     }
     let data: Uint32Array<ArrayBuffer>;
+    let needsWorkspace = false;
     if (message.definitionOffset !== undefined) {
       data = Uint32Array.from(parser.documentDefinitions(state.id, message.definitionOffset));
+      needsWorkspace = data.length > 0 && parser.documentDefinitionNeedsWorkspace(state.id, message.definitionOffset);
     } else {
       state.data ??= encodeTokens(state.source, parser.documentClassifications(state.id));
       // Transfer a copy; retain the cached buffer for unchanged-document requests.
       data = state.data.slice();
     }
-    port.postMessage({ kind: 'result', request: message.request, version: state.version, data } satisfies Response, [data.buffer]);
+    port.postMessage({ kind: 'result', request: message.request, version: state.version, data, needsWorkspace } satisfies Response, [data.buffer]);
   } catch (error) {
     const state = documents.get(key);
     if (state) { try { parser.closeDocument(state.id); } catch {} }

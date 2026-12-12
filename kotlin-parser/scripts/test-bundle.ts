@@ -24,3 +24,14 @@ console.log(`WASM package matches ${parserFixtures.length} JVM-verified official
 deepStrictEqual(tokenTypes, ['namespace', 'type', 'class', 'interface', 'enumMember', 'typeParameter', 'parameter', 'variable', 'property', 'function', 'keyword', 'comment', 'string', 'number', 'operator', 'decorator', 'enum', 'method', 'label']);
 deepStrictEqual(tokenModifiers, ['declaration', 'readonly', 'abstract', 'async', 'documentation']);
 console.log('Kotlin-generated token legend preserves the existing wire IDs');
+
+const companion = 'class C { companion object { fun make(id: Int) {} } }; val x = C.make(id = 1)';
+const doc = parser.openDocument(companion, false);
+const make = companion.lastIndexOf('make');
+const declaration = companion.indexOf('make');
+strictEqual(parser.documentDefinitionNeedsWorkspace(doc, make), true);
+deepStrictEqual(Array.from(parser.documentDefinitions(doc, make)),
+  [companion.indexOf('fun'), companion.indexOf('{}') + 2, declaration, declaration + 4]);
+strictEqual(parser.documentDefinitionNeedsWorkspace(doc, companion.lastIndexOf('id')), true);
+strictEqual(parser.documentDefinitionNeedsWorkspace(doc, declaration), false);
+parser.closeDocument(doc);

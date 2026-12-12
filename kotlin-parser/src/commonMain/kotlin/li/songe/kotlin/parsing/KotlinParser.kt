@@ -5,13 +5,14 @@ import li.songe.kotlin.builder.SyntaxBuilder
 import li.songe.kotlin.builder.TriviaBinder
 import li.songe.kotlin.tree.SyntaxNode
 
-/** Portable non-lazy Kotlin 2.4.21 syntax parser (Apache-2.0). */
+/** Portable non-lazy Kotlin 2.5.0 syntax parser (Apache-2.0). */
 fun parseFile(source: String): SyntaxNode = DeclarationParser(source).parse()
 fun parseScript(source: String): SyntaxNode = DeclarationParser(source).parse(script = true)
 
 private class DeclarationParser(source: String) {
     private val b = SyntaxBuilder(source)
     private val s = SemanticBuilder(b)
+    private val receiverTypeTerminators = setOf("DOT", "SAFE_ACCESS", "ERROR_SAFE_ACCESS")
     private val top = setOf("TYPE_ALIAS_KEYWORD", "INTERFACE_KEYWORD", "CLASS_KEYWORD", "OBJECT_KEYWORD", "FUN_KEYWORD", "VAL_KEYWORD", "VAR_KEYWORD", "PACKAGE_KEYWORD")
     private val softWords = ("import by get set field file property receiver param setparam delegate all dynamic constructor init where catch finally " +
         "actual abstract annotation companion const crossinline data enum expect external final infix inline inner internal lateinit " +
@@ -297,7 +298,7 @@ private class DeclarationParser(source: String) {
         if (enum) {
             var membersAllowed = false
             while (!eof() && !at("RBRACE")) {
-                val entry = mark(); modifierList(stopBefore = setOf("COMMA", "SEMICOLON", "RBRACE"))
+                val entry = mark(); modifierList(stopBefore = setOf("COMMA", "SEMICOLON", "RBRACE", "LPAR", "LBRACE"))
                 if (at("INIT_KEYWORD") || at("CONSTRUCTOR_KEYWORD") || !at("IDENTIFIER")) {
                     entry.rollbackTo(); membersAllowed = consume("SEMICOLON"); break
                 }
@@ -430,7 +431,7 @@ private class DeclarationParser(source: String) {
         val node = if (multi) "DESTRUCTURING_DECLARATION" else "PROPERTY"
         if (!assigned && nextLine && !typed && !receiver && (!multi || short)) { before.rollbackTo(); error("Expecting property name or receiver type"); return node }
         before.drop()
-        if (local && !script) return node
+        if (multi || local && !script) return node
         s.enableNewlines()
         val semiNewline = consume("SEMICOLON") && s.newlineBeforeCurrentToken()
         s.restoreNewlinesState()
@@ -476,14 +477,14 @@ private class DeclarationParser(source: String) {
             val topLevel = angle == 0 && paren == 0 && bracket == 0 && brace == 0
             val token = tt()
             if (topLevel) {
-                if (token == "DOT" || token == "SAFE_ACCESS") {
+                if (token in receiverTypeTerminators) {
                     dot = b.currentOffset
                     if (parenthesized) break
                 }
                 if (token in top + setOf("EQ", "COLON", "LBRACE", "RBRACE", "BY_KEYWORD")) break
                 if (parenthesized) {
                     if (token !in setOf("QUEST", "LPAR", "RPAR")) break
-                } else if (token == "LPAR" || at("IDENTIFIER") && lookahead(1) !in setOf("LT", "DOT", "SAFE_ACCESS", "QUEST")) break
+                } else if (token == "LPAR" || at("IDENTIFIER") && lookahead(1) !in setOf("LT", "DOT", "SAFE_ACCESS", "QUEST", "ERROR_SAFE_ACCESS", "OR")) break
             }
             when (token) {
                 "LT" -> angle++
@@ -503,8 +504,8 @@ private class DeclarationParser(source: String) {
         if (dot < 0) return false
         val previousEnd = typeEnd
         typeEnd = dot
-        try { typeRef() } finally { typeEnd = previousEnd }
-        if (at("DOT") || at("SAFE_ACCESS")) advance()
+        try { typeRefWithoutIntersectionsOrUnions() } finally { typeEnd = previousEnd }
+        if (tt() in receiverTypeTerminators) advance()
         else recovery("Expecting '.' before a $title name", follow)
         return true
     }
@@ -571,8 +572,11 @@ private class DeclarationParser(source: String) {
         expect("GT", "Missing '>'", setOf("WHERE_KEYWORD", "LPAR", "COLON", "LBRACE", "GT"))
         s.restoreNewlinesState(); list.done("TYPE_PARAMETER_LIST")
     }
-    private fun typeRef(intersections: Boolean = true, extraRecovery: Set<String> = emptySet()) { typeContents(intersections, extraRecovery).done("TYPE_REFERENCE") }
-    private fun typeContents(intersections: Boolean = true, extraRecovery: Set<String> = emptySet()): SyntaxBuilder.Marker {
+    private fun typeRefWithoutIntersectionsOrUnions() = typeRef(intersections = false, unions = false)
+    private fun typeRef(extraRecovery: Set<String> = emptySet(), intersections: Boolean = true, unions: Boolean = true) {
+        typeContents(extraRecovery, intersections, unions).done("TYPE_REFERENCE")
+    }
+    private fun typeContents(extraRecovery: Set<String> = emptySet(), intersections: Boolean = true, unions: Boolean = true): SyntaxBuilder.Marker {
         val ref = mark(); modifierList(setOf("SUSPEND_KEYWORD"), annotationMode = AnnotationMode.TYPE)
         val context = mark()
         val withContext = at("CONTEXT_KEYWORD") && lookahead(1) == "LPAR"
@@ -600,9 +604,17 @@ private class DeclarationParser(source: String) {
         var intersection = false
         if (intersections && at("AND")) {
             val left = element; element = left.precede(); val joined = left.precede()
-            left.done("TYPE_REFERENCE"); advance(); typeRef(); joined.done("INTERSECTION_TYPE"); intersection = true
+            left.done("TYPE_REFERENCE"); advance(); typeRef(extraRecovery, unions = false)
+            joined.done("INTERSECTION_TYPE"); intersection = true
         }
-        if (typeBeforeDot && at("DOT") && !functionParsed && !intersection) {
+        var union = false
+        if (unions && at("OR")) {
+            val first = element; element = first.precede(); val joined = first.precede()
+            first.done("TYPE_REFERENCE")
+            while (consume("OR")) typeRef(extraRecovery, unions = false)
+            joined.done("UNION_TYPE"); union = true
+        }
+        if (typeBeforeDot && at("DOT") && !functionParsed && !intersection && !union) {
             val function = context.precede()
             val receiverRef = element.precede(); val receiver = receiverRef.precede()
             receiverRef.done("TYPE_REFERENCE"); receiver.done("FUNCTION_TYPE_RECEIVER")
@@ -858,7 +870,7 @@ private class DeclarationParser(source: String) {
         setOf("RANGE", "RANGE_UNTIL"), setOf("IDENTIFIER") + soft.keys, setOf("ELVIS"), setOf("IN_KEYWORD", "NOT_IN", "IS_KEYWORD", "NOT_IS"),
         setOf("LT", "GT", "LTEQ", "GTEQ"), setOf("EQEQ", "EXCLEQ", "EQEQEQ", "EXCLEQEQEQ"), setOf("ANDAND"), setOf("OROR"),
         setOf("EQ", "PLUSEQ", "MINUSEQ", "MULTEQ", "DIVEQ", "PERCEQ"))
-    private fun interrupted() = s.newlineBeforeCurrentToken() && tt() !in setOf("DOT", "SAFE_ACCESS", "COLON", "AS_KEYWORD", "AS_SAFE", "ELVIS", "ANDAND", "OROR")
+    private fun interrupted() = s.newlineBeforeCurrentToken() && tt() !in setOf("DOT", "SAFE_ACCESS", "ERROR_SAFE_ACCESS", "COLON", "AS_KEYWORD", "AS_SAFE", "ELVIS", "ANDAND", "OROR")
     private fun expression(message: String = "Expecting an expression") {
         if (!any(expressionFirst)) { error(message); return }
         binaryExpression(binaryLevels.lastIndex)
@@ -872,8 +884,8 @@ private class DeclarationParser(source: String) {
             if (level == 4 && op in soft) b.remapCurrentToken("IDENTIFIER")
             operation()
             val node = when (op) {
-                "AS_KEYWORD", "AS_SAFE" -> { typeRef(false); min = 0; "BINARY_WITH_TYPE" }
-                "IS_KEYWORD", "NOT_IS" -> { typeRef(false); min = 6; "IS_EXPRESSION" }
+                "AS_KEYWORD", "AS_SAFE" -> { typeRefWithoutIntersectionsOrUnions(); min = 0; "BINARY_WITH_TYPE" }
+                "IS_KEYWORD", "NOT_IS" -> { typeRefWithoutIntersectionsOrUnions(); min = 6; "IS_EXPRESSION" }
                 else -> { min = binaryExpression(level - 1); "BINARY_EXPRESSION" }
             }
             m.done(node); m = m.precede()
@@ -928,8 +940,12 @@ private class DeclarationParser(source: String) {
             when {
                 at("LBRACKET") -> { collection("INDICES", false, "Expecting an index element"); m.done("ARRAY_ACCESS_EXPRESSION") }
                 callSuffix() -> m.done("CALL_EXPRESSION")
-                at("DOT") || at("SAFE_ACCESS") -> {
-                    val kind = if (at("DOT")) "DOT_QUALIFIED_EXPRESSION" else "SAFE_ACCESS_EXPRESSION"
+                at("DOT") || at("SAFE_ACCESS") || at("ERROR_SAFE_ACCESS") -> {
+                    val kind = when (tt()) {
+                        "DOT" -> "DOT_QUALIFIED_EXPRESSION"
+                        "SAFE_ACCESS" -> "SAFE_ACCESS_EXPRESSION"
+                        else -> "ERROR_SAFE_ACCESS_EXPRESSION"
+                    }
                     advance(); val selector = mark(); atomicExpression()
                     if (!s.newlineBeforeCurrentToken() && callSuffix()) selector.done("CALL_EXPRESSION") else selector.drop()
                     m.done(kind)
@@ -952,7 +968,7 @@ private class DeclarationParser(source: String) {
         if (at("LPAR")) { arguments(); closureArguments(); return true }
         if (at("LT")) {
             val attempt = mark()
-            if (!typeArguments(setOf("INTEGER_LITERAL", "FLOAT_LITERAL", "CHARACTER_LITERAL", "INTERPOLATION_PREFIX", "OPEN_QUOTE", "PACKAGE_KEYWORD", "AS_KEYWORD", "TYPE_ALIAS_KEYWORD", "INTERFACE_KEYWORD", "CLASS_KEYWORD", "THIS_KEYWORD", "VAL_KEYWORD", "VAR_KEYWORD", "FUN_KEYWORD", "FOR_KEYWORD", "NULL_KEYWORD", "TRUE_KEYWORD", "FALSE_KEYWORD", "IS_KEYWORD", "THROW_KEYWORD", "RETURN_KEYWORD", "BREAK_KEYWORD", "CONTINUE_KEYWORD", "OBJECT_KEYWORD", "IF_KEYWORD", "TRY_KEYWORD", "ELSE_KEYWORD", "WHILE_KEYWORD", "DO_KEYWORD", "WHEN_KEYWORD", "RBRACKET", "RBRACE", "RPAR", "PLUSPLUS", "MINUSMINUS", "EXCLEXCL", "PLUS", "MINUS", "EXCL", "DIV", "PERC", "LTEQ", "EQEQEQ", "EXCLEQEQEQ", "EQEQ", "EXCLEQ", "ANDAND", "OROR", "SAFE_ACCESS", "ELVIS", "SEMICOLON", "RANGE", "RANGE_UNTIL", "EQ", "MULTEQ", "DIVEQ", "PERCEQ", "PLUSEQ", "MINUSEQ", "NOT_IN", "NOT_IS", "COLONCOLON", "COLON"))) { attempt.rollbackTo(); return false }
+            if (!typeArguments(setOf("INTEGER_LITERAL", "FLOAT_LITERAL", "CHARACTER_LITERAL", "INTERPOLATION_PREFIX", "OPEN_QUOTE", "PACKAGE_KEYWORD", "AS_KEYWORD", "TYPE_ALIAS_KEYWORD", "INTERFACE_KEYWORD", "CLASS_KEYWORD", "THIS_KEYWORD", "VAL_KEYWORD", "VAR_KEYWORD", "FUN_KEYWORD", "FOR_KEYWORD", "NULL_KEYWORD", "TRUE_KEYWORD", "FALSE_KEYWORD", "IS_KEYWORD", "THROW_KEYWORD", "RETURN_KEYWORD", "BREAK_KEYWORD", "CONTINUE_KEYWORD", "OBJECT_KEYWORD", "IF_KEYWORD", "TRY_KEYWORD", "ELSE_KEYWORD", "WHILE_KEYWORD", "DO_KEYWORD", "WHEN_KEYWORD", "RBRACKET", "RBRACE", "RPAR", "PLUSPLUS", "MINUSMINUS", "EXCLEXCL", "PLUS", "MINUS", "EXCL", "DIV", "PERC", "LTEQ", "EQEQEQ", "EXCLEQEQEQ", "EQEQ", "EXCLEQ", "ANDAND", "OROR", "SAFE_ACCESS", "ERROR_SAFE_ACCESS", "ELVIS", "SEMICOLON", "RANGE", "RANGE_UNTIL", "EQ", "MULTEQ", "DIVEQ", "PERCEQ", "PLUSEQ", "MINUSEQ", "NOT_IN", "NOT_IS", "COLONCOLON", "COLON"))) { attempt.rollbackTo(); return false }
             attempt.drop()
             if (!s.newlineBeforeCurrentToken() && at("LPAR")) arguments()
             closureArguments(); return true

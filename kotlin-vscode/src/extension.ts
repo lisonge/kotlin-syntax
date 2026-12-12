@@ -60,16 +60,19 @@ export async function activate(context: VSCode.ExtensionContext): Promise<void> 
     try {
       const offset = document.offsetAt(document.getWordRangeAtPosition(position)?.start ?? position);
       const links: VSCode.DefinitionLink[] = [];
+      let needsWorkspace = false;
       if (!implementation) {
-        const data = await client.definitions({ key: document.uri.toString(), version, source: document.getText(), script: document.uri.path.endsWith('.kts') }, offset, controller.signal);
-        if (!data || cancellation.isCancellationRequested || document.isClosed || version !== document.version) return;
+        const candidates = await client.definitionCandidates({ key: document.uri.toString(), version, source: document.getText(), script: document.uri.path.endsWith('.kts') }, offset, controller.signal);
+        if (!candidates || cancellation.isCancellationRequested || document.isClosed || version !== document.version) return;
+        const { data } = candidates;
+        needsWorkspace = candidates.needsWorkspace;
         for (let i = 0; i < data.length; i += 4) {
           links.push({ targetUri: document.uri,
             targetRange: new vscode.Range(document.positionAt(data[i]), document.positionAt(data[i + 1])),
             targetSelectionRange: new vscode.Range(document.positionAt(data[i + 2]), document.positionAt(data[i + 3])) });
         }
       }
-      const resolved = await workspaceDefinitions.resolve(document, links, controller.signal, cancellation, offset, implementation);
+      const resolved = await workspaceDefinitions.resolve(document, links, controller.signal, cancellation, offset, { implementation, needsWorkspace });
       if (cancellation.isCancellationRequested || document.isClosed || version !== document.version) return;
       return resolved;
     } catch {

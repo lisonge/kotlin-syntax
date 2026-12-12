@@ -8,10 +8,9 @@ import org.jetbrains.kotlinx.ktfmt.format.FileType
 import li.songe.kotlin.tree.jsonString
 
 class FormatterDifferentialTest {
-    @Test fun referenceCompilerMatchesProjectKotlin() {
-        val version = System.getProperty("kotlin.syntax.version")
-        assertEquals(version, org.jetbrains.kotlin.config.KotlinCompilerVersion.VERSION)
-        assertEquals(version, KotlinVersion.CURRENT.toString())
+    @Test fun referenceCompilerAndProjectRuntimeMatchTheirPins() {
+        assertEquals(System.getProperty("ktfmt.compiler.version"), org.jetbrains.kotlin.config.KotlinCompilerVersion.VERSION)
+        assertEquals(System.getProperty("kotlin.runtime.version"), KotlinVersion.CURRENT.toString())
     }
     @Test fun upstreamCorpus() {
         val root = java.io.File(System.getProperty("ktfmt.cases"))

@@ -16,6 +16,21 @@ class SyntaxClassificationTest {
             end = span.end
         }
     }
+    @Test fun unionMembersAndErrorSafeAccess() {
+        val source = "fun read(user: User | Missing) = user|.name"
+        val spans = parseFile(source).classifySyntax()
+        for (name in listOf("User", "Missing")) expect(source, spans, name, TokenType.TYPE, emptySet())
+        for (op in listOf("|", "|.")) expect(source, spans, op, TokenType.OPERATOR, emptySet())
+    }
+    @Test fun destructuredLocalsAndPropertyNames() {
+        val source = "fun f(p: Point) { (val left = x, var y) = p; val (a, b) = p }"
+        val spans = parseFile(source).classifySyntax()
+        for (name in listOf("left", "a", "b")) {
+            expect(source, spans, name, TokenType.VARIABLE, setOf(TokenModifier.DECLARATION, TokenModifier.READONLY))
+        }
+        expect(source, spans, "y", TokenType.VARIABLE, setOf(TokenModifier.DECLARATION))
+        expect(source, spans, "x", TokenType.PROPERTY, emptySet())
+    }
     @Test fun declarationsAndDamagedDocuments() {
         val sources = listOf(
             Triple("enum class Mode { ON }", "Mode", TokenType.ENUM to setOf(TokenModifier.DECLARATION)),

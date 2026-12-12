@@ -111,7 +111,7 @@ The Node-specific `kotlin-format/config` entry does not load WASM. There is no r
 
 ## Formatting behavior
 
-The current baseline is ktfmt 0.65 with the project's Kotlin 2.4.21 parser. Formatting operates on whole documents, preserves the source line-ending convention and rejects malformed syntax. Import removal is syntactic, not compiler-based; operator imports such as `getValue` and `setValue` are conservatively retained.
+The current baseline is ktfmt 0.65 with the project's Kotlin 2.5.0 parser. Formatting operates on whole documents, preserves the source line-ending convention and rejects malformed syntax. Import removal is syntactic, not compiler-based; operator imports such as `getValue` and `setValue` are conservatively retained.
 
 Each invocation performs one formatting pass. A small set of inputs changes again on a second pass in upstream ktfmt; this package preserves that behavior rather than repeatedly formatting until stable. See [formatting details and upstream alignment](https://github.com/lisonge/kotlin-syntax/blob/main/docs/formatting.md).
 

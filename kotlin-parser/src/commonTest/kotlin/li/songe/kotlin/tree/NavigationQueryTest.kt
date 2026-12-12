@@ -34,6 +34,9 @@ class NavigationQueryTest {
 
     @Test fun explicitAndConstructorReceivers() {
         assertContains(query("fun f(p: Person?) = p?.name", "name"), "\"mode\":\"instance\"")
+        assertContains(query("fun f(p: Person | Missing) = p|.name", "name"), "\"path\":[\"Person\"],\"mode\":\"instance\"")
+        assertContains(query("fun f(p: Person | Missing) = p|.address.city", "city"), "\"path\":[\"Person\"],\"mode\":\"instance\"")
+        assertEquals("null", query("fun f(p: Person | Missing) = p.name", "name"))
         assertContains(query("fun f() { val p = Person(); p.name }", "name"), "\"mode\":\"constructor\"")
         assertContains(query("class Person(val name: String) { fun f() = this.name }", "name"), "\"bindingStart\":6")
         assertContains(query("fun f() { val p = Person(); val alias = p; alias.name }", "name"), "\"mode\":\"constructor\"")
@@ -45,5 +48,14 @@ class NavigationQueryTest {
         assertEquals("null", query("fun Person() = 1; fun f() { val p = Person(); p.name }", "name"))
         assertEquals("null", query("val value = Person().name", "name"))
         assertEquals("null", query("val value = Config.read().name", "name"))
+    }
+
+    @Test fun destructuringAliasesQueryOnlyPropertiesOfKnownValues() {
+        val item = query("fun f(u: User) { (val nick = name, val id) = u }", "name")
+        assertContains(item, "\"path\":[\"User\"],\"mode\":\"instance\"")
+        assertContains(item, "\"members\":[\"name\"]")
+        assertContains(item, "\"destructured\":true")
+        assertContains(query("fun f() { (val nick = name, val id) = User() }", "name"), "\"mode\":\"constructor\"")
+        assertEquals("null", query("fun f() { users.map { (val nick = name, val id) -> nick } }", "name"))
     }
 }

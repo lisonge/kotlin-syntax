@@ -22,9 +22,11 @@ class IncrementalDocument(initial: String, private val script: Boolean = false) 
     private var classifications: IntArray? = null
     internal fun classificationData(): IntArray = classifications ?: tree.localClassificationData(source,
         definitions ?: DefinitionIndex(tree, source).also { definitions = it }).also { classifications = it }
-    fun definitionsAt(offset: Int): List<DefinitionTarget> =
+    private fun lookup(offset: Int) =
         (navigation ?: LocalNavigation(tree, source,
-            definitions ?: DefinitionIndex(tree, source).also { definitions = it }).also { navigation = it }).definitionsAt(offset)
+            definitions ?: DefinitionIndex(tree, source).also { definitions = it }).also { navigation = it }).lookup(offset)
+    fun definitionsAt(offset: Int): List<DefinitionTarget> = lookup(offset).targets
+    fun definitionNeedsWorkspace(offset: Int): Boolean = lookup(offset).needsWorkspace
     fun externalReferenceAt(offset: Int) =
         (definitions ?: DefinitionIndex(tree, source).also { definitions = it }).externalReferenceAt(offset)
     fun navigationQueryAt(offset: Int) = tree.navigationQueryJson(source, offset,

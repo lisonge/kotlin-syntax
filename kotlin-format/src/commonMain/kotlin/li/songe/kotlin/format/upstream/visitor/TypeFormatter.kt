@@ -21,6 +21,9 @@ interface TypeFormatter {
   fun formatIntersectionType(type: KtIntersectionType)
 
   context(_: FormatterStateHolder)
+  fun formatUnionType(type: KtUnionType)
+
+  context(_: FormatterStateHolder)
   fun formatTypeProjection(type: KtTypeProjection)
 
   context(_: FormatterStateHolder)
@@ -84,6 +87,21 @@ internal class TypeFormatterImpl : TypeFormatter {
     builder.token("&")
     builder.space()
     format(type.getRightTypeRef())
+  }
+
+  context(_: FormatterStateHolder)
+  override fun formatUnionType(type: KtUnionType) {
+    builder.sync(type)
+    builder.block {
+      type.typeReferences.forEachIndexed { index, reference ->
+        if (index > 0) {
+          builder.space()
+          builder.token("|")
+          builder.breakOp(FillMode.INDEPENDENT, " ", expressionBreakIndent)
+        }
+        format(reference)
+      }
+    }
   }
 
   context(_: FormatterStateHolder)

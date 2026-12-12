@@ -1,7 +1,7 @@
 export interface Snapshot { key: string; version: number; source: string; script: boolean }
 export interface Edit { start: number; end: number; text: string }
 export interface FileSymbols {
-  query?: { root: { path: string[]; mode: 'symbol' | 'instance' | 'constructor'; bindingStart?: number; typeOnly?: boolean; typeMembers?: string[] }; members: string[]; type: boolean; parameter?: string | null; callable?: boolean; offset?: number } | null;
+  query?: { root: { path: string[]; mode: 'symbol' | 'instance' | 'constructor'; bindingStart?: number; typeOnly?: boolean; typeMembers?: string[] }; members: string[]; type: boolean; parameter?: string | null; callable?: boolean; destructured?: boolean; offset?: number } | null;
   reference?: { name: string; type: boolean; constructorOnly?: boolean; importOnly?: boolean } | null;
   packageName: string[];
   imports: { name: string; star: boolean; path: string[]; segments: { start: number; end: number; path: string[] }[]; start: number; end: number }[];
@@ -12,7 +12,7 @@ export interface Declaration {
     typeParameters: number; receiver: string[]; parameters: string[][]; contexts: string[][]; suspend: boolean };
   name: string; kind: string; path: string[]; aliases: string[][]; private: boolean; privateScopes?: [number, number][]; static: boolean;
   parameters?: { name: string; start: number; end: number; nameStart: number; nameEnd: number }[];
-  typePath: string[]; constructorPath: string[]; extension: boolean;
+  typePath: string[]; constructorPath: string[]; extension: boolean; companionReceiver?: string[];
   start: number; end: number; nameStart: number; nameEnd: number;
 }
 export type Request = { kind: 'parse'; request: number; snapshot: Snapshot; definitionOffset?: number; symbols?: boolean }
@@ -20,7 +20,7 @@ export type Request = { kind: 'parse'; request: number; snapshot: Snapshot; defi
   | { kind: 'close'; key: string };
 export type Response = { kind: 'ready' }
   | { kind: 'symbols'; request: number; version: number; data: string }
-  | { kind: 'result'; request: number; version: number; data: Uint32Array }
+  | { kind: 'result'; request: number; version: number; data: Uint32Array; needsWorkspace?: boolean }
   | { kind: 'resync'; request: number }
   | { kind: 'error'; request: number; error: string };
 /** Split multiline spans and delta-encode them in the worker, before transferring the buffer. */

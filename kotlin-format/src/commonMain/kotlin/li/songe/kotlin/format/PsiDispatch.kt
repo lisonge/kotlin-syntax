@@ -36,7 +36,7 @@ internal fun wrap(n: SyntaxNode, s: String, p: PsiElement?): PsiElement = when(n
 "DESTRUCTURING_DECLARATION" -> KtDestructuringDeclaration(n,s,p)
 "DESTRUCTURING_DECLARATION_ENTRY" -> KtDestructuringDeclarationEntry(n,s,p)
 "DOT_QUALIFIED_EXPRESSION" -> KtDotQualifiedExpression(n,s,p)
-"SAFE_ACCESS_EXPRESSION" -> KtQualifiedExpression(n,s,p)
+"SAFE_ACCESS_EXPRESSION", "ERROR_SAFE_ACCESS_EXPRESSION" -> KtQualifiedExpression(n,s,p)
 "BINARY_EXPRESSION" -> KtBinaryExpression(n,s,p)
 "BINARY_WITH_TYPE" -> KtBinaryExpressionWithTypeRHS(n,s,p)
 "PREFIX_EXPRESSION" -> KtPrefixExpression(n,s,p)
@@ -72,6 +72,7 @@ internal fun wrap(n: SyntaxNode, s: String, p: PsiElement?): PsiElement = when(n
 "DYNAMIC_TYPE" -> KtDynamicType(n,s,p)
 "USER_TYPE" -> KtUserType(n,s,p)
 "INTERSECTION_TYPE" -> KtIntersectionType(n,s,p)
+"UNION_TYPE" -> KtUnionType(n,s,p)
 "FUNCTION_TYPE" -> KtFunctionType(n,s,p)
 "TYPE_PROJECTION" -> KtTypeProjection(n,s,p)
 "TYPE_ARGUMENT_LIST" -> KtTypeArgumentList(n,s,p)
@@ -113,6 +114,7 @@ open fun visitDynamicType(element: KtDynamicType) { visitElement(element) }
 open fun visitNullableType(element: KtNullableType) { visitElement(element) }
 open fun visitUserType(element: KtUserType) { visitElement(element) }
 open fun visitIntersectionType(element: KtIntersectionType) { visitElement(element) }
+open fun visitUnionType(element: KtUnionType) { visitElement(element) }
 open fun visitTypeProjection(element: KtTypeProjection) { visitElement(element) }
 open fun visitTypeArgumentList(element: KtTypeArgumentList) { visitElement(element) }
 open fun visitTypeParameterList(element: KtTypeParameterList) { visitElement(element) }
@@ -218,6 +220,7 @@ is KtDynamicType -> visitDynamicType(element)
 is KtNullableType -> visitNullableType(element)
 is KtUserType -> visitUserType(element)
 is KtIntersectionType -> visitIntersectionType(element)
+is KtUnionType -> visitUnionType(element)
 is KtFunctionType -> visitFunctionType(element)
 is KtQualifiedExpression -> visitQualifiedExpression(element)
 is KtLambdaExpression -> visitLambdaExpression(element)

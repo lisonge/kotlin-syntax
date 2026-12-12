@@ -5,7 +5,7 @@ import li.songe.kotlin.lexer.Token
 internal val COMMENT_KINDS = setOf("EOL_COMMENT", "BLOCK_COMMENT", "DOC_COMMENT", "SHEBANG_COMMENT")
 internal fun isTrivia(kind: String): Boolean = kind == "WHITE_SPACE" || kind in COMMENT_KINDS
 
-/** Kotlin 2.4.21 comment binding policies, independent of IntelliJ token classes. */
+/** Kotlin 2.5.0 comment binding policies, independent of IntelliJ token classes. */
 enum class TriviaBinder {
     LEFT_EDGE, RIGHT_EDGE, PRECEDING_COMMENTS, PRECEDING_DOC, TRAILING_COMMENTS,
     PRECEDING_ALL_COMMENTS, TRAILING_ALL_COMMENTS, FIRST_SHEBANG;

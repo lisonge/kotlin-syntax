@@ -129,6 +129,43 @@ test('definitions share document state with highlights, edits, cancellation and 
   } finally { await client.dispose(); }
 });
 
+test('named destructuring binds the local alias and keeps the property name out of lexical lookup', async () => {
+  const client = new ParserClient();
+  const source = 'fun f(p: Point) { val x = 1; (val left = x, val y) = p; use(left, y) }';
+  const snapshot = { key: 'destructuring.kt', version: 1, source, script: false };
+  try {
+    assert.equal((await client.definitions(snapshot, source.lastIndexOf('left')))![2], source.indexOf('left'));
+    assert.deepEqual(await client.definitions(snapshot, source.lastIndexOf('x')), new Uint32Array());
+  } finally { await client.dispose(); }
+});
+test('only provisional local companion targets need a workspace comparison, including after edits', async () => {
+  const client = new ParserClient();
+  const key = 'companion.kt';
+  const source = `import model.Item
+companion fun Item.create(id: Int) = 0
+class User { companion object { fun open() = User() } }
+class Store { companion { fun read() = 1 } }
+fun f(local: Int) { Item.create(id = local); User.open(); User.Companion.open(); Store.read() }`;
+  const snapshot = { key, version: 1, source, script: false };
+  try {
+    for (const [access, name, expected] of [
+      ['Item.create', 'create', true], ['Item.create(id', 'id', true], ['User.open', 'open', true],
+      ['User.Companion.open', 'open', false], ['Store.read', 'read', false], ['local', 'local', false],
+    ] as const) {
+      const offset = source.lastIndexOf(access) + access.length - name.length;
+      const result = await client.definitionCandidates(snapshot, offset);
+      assert.ok(result);
+      assert.equal(result.needsWorkspace, expected, access);
+      assert.equal(source.slice(result.data[2], result.data[3]), name);
+    }
+    const start = source.indexOf('object ');
+    client.change(key, 2, [{ start, end: start + 'object '.length, text: '' }]);
+    const edited = { ...snapshot, version: 2, source: source.replace('object ', '') };
+    const block = await client.definitionCandidates(edited, edited.source.indexOf('User.open') + 5);
+    assert.equal(block?.needsWorkspace, false);
+    assert.equal(block.data.length, 4);
+  } finally { await client.dispose(); }
+});
 test('definition queries return all local overloads and no guessed member targets', async () => {
   const client = new ParserClient();
   const source = 'fun f(x: Int) = x\nfun f(x: String) = x\nval name = 1\nval a = f(1)\nval b = obj.name';

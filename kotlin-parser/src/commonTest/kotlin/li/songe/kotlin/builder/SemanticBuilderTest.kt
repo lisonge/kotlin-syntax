@@ -7,7 +7,7 @@ import kotlin.test.assertTrue
 
 class SemanticBuilderTest {
     @Test fun joinsOnlyAdjacentOperatorsAndBuildsCollapsedLeaves() {
-        val builder = SemanticBuilder(SyntaxBuilder("a?.b ?: c!! ? ."))
+        val builder = SemanticBuilder(SyntaxBuilder("a?.b|.c ?: d!! ? . | ."))
         val root = builder.delegate.mark()
         val kinds = mutableListOf<String>()
         while (!builder.delegate.eof()) {
@@ -15,10 +15,11 @@ class SemanticBuilderTest {
             builder.advanceLexer()
         }
         root.done("ROOT")
-        assertEquals(listOf("IDENTIFIER", "SAFE_ACCESS", "IDENTIFIER", "ELVIS", "IDENTIFIER", "EXCLEXCL", "QUEST", "DOT"), kinds)
+        assertEquals(listOf("IDENTIFIER", "SAFE_ACCESS", "IDENTIFIER", "ERROR_SAFE_ACCESS", "IDENTIFIER",
+            "ELVIS", "IDENTIFIER", "EXCLEXCL", "QUEST", "DOT", "OR", "DOT"), kinds)
         val tree = builder.delegate.buildTree()
         assertEquals(kinds, tree.children.filterNot { isTrivia(it.kind) }.map { it.kind })
-        assertEquals(listOf("?.", "?:", "!!"), tree.children.filter { it.kind in setOf("SAFE_ACCESS", "ELVIS", "EXCLEXCL") }
+        assertEquals(listOf("?.", "|.", "?:", "!!"), tree.children.filter { it.kind in setOf("SAFE_ACCESS", "ERROR_SAFE_ACCESS", "ELVIS", "EXCLEXCL") }
             .map { builder.delegate.source.substring(it.start, it.end) })
     }
 

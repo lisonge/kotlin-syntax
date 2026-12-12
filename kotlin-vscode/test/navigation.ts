@@ -21,6 +21,157 @@ const lookup = (files: SymbolContext[]): SymbolLookup => async path => files.fla
   .map(declaration => ({ ...file, declaration })));
 const member = (file: SymbolContext, name: string) => ({ ...file, declaration: file.symbols.declarations.find(d => d.name === name)! });
 
+test('companion members win over extensions and stay separate from instances', async () => {
+  const model = document('Model.kt', `package model
+class User {
+  val code = 2
+  companion {
+    val code = 1
+    fun create(id: Int) = User()
+    private fun hidden() {}
+  }
+}`);
+  const extensions = document('Extensions.kt', 'package ext\nimport model.User\ncompanion fun User.create(id: Int) = User()');
+  const find = async (call: string, name: string) => {
+    const caller = document('Caller.kt', 'package app\nimport model.User\nimport ext.create\nfun run(u: User) = ' + call, name);
+    return resolveNavigation(caller, new NameResolver(lookup([model, extensions, caller])));
+  };
+  assert.deepEqual((await find('User.create(id = 1)', 'create')).map(t => t.file), ['Model.kt']);
+  assert.deepEqual((await find('User.create(id = 1)', 'id')).map(t => t.declaration.kind), ['VALUE_PARAMETER']);
+  assert.deepEqual((await find('User.code', 'code')).map(t => t.declaration.static), [true]);
+  assert.deepEqual((await find('u.code', 'code')).map(t => t.declaration.static), [false]);
+  assert.deepEqual(await find('User.hidden()', 'hidden'), []);
+  assert.deepEqual(await find('u.create(1)', 'create'), []);
+});
+
+test('a companion extension precedes an implicit companion object but not an explicit one', async () => {
+  const model = document('User.kt', 'package model\nclass User { companion object { fun create() = User() } }');
+  const extension = document('Factory.kt', 'package ext\nimport model.User\ncompanion fun User.create() = User()');
+  const find = async (imports: string, call: string) => {
+    const caller = document('Caller.kt', 'package app\nimport model.User as Account\n' + imports + '\nval u = ' + call, 'create');
+    const results = await resolveNavigation(caller, new NameResolver(lookup([model, extension, caller])));
+    return results.map(t => t.file);
+  };
+  assert.deepEqual(await find('import ext.create', 'Account.create()'), ['Factory.kt']);
+  assert.deepEqual(await find('import ext.create', 'Account.Companion.create()'), ['User.kt']);
+  assert.deepEqual(await find('', 'Account.create()'), ['User.kt']);
+});
+
+test('companion extension imports bind the receiver at the declaration and the alias at the call', async () => {
+  const files = [
+    document('Account.kt', 'package model\nclass User'),
+    document('Other.kt', 'package other\nclass User'),
+    document('Factory.kt', `package factory
+import model.User as Target
+companion fun Target.open(id: Int) = Target()
+companion val Target.current: Target get() = Target()
+companion fun String.greet() = "hello"
+private companion fun Target.hidden() = Target()
+fun Target.ordinary() = this`),
+    document('Unrelated.kt', 'package factory\nimport other.User\ncompanion fun User.open() = User()'),
+  ];
+  const find = async (imports: string, expression: string, word: string) => {
+    const caller = document('Caller.kt', 'package app\nimport model.User as Account\n' + imports + '\nval x = ' + expression, word);
+    const result = await resolveNavigation(caller, new NameResolver(lookup([...files, caller])));
+    return result.map(t => [t.file, t.declaration.name]);
+  };
+  assert.deepEqual(await find('import factory.open as make', 'Account.make(1)', 'make'), [['Factory.kt', 'open']]);
+  assert.deepEqual(await find('import factory.*', 'Account.open(id = 1)', 'id'), [['Factory.kt', 'id']]);
+  assert.deepEqual(await find('import factory.*', 'Account.current', 'current'), [['Factory.kt', 'current']]);
+  assert.deepEqual(await find('import factory.*', 'String.greet()', 'greet'), [['Factory.kt', 'greet']]);
+  assert.deepEqual(await find('import factory.*', 'Account.ordinary()', 'ordinary'), []);
+  assert.deepEqual(await find('import factory.*', 'Account.hidden()', 'hidden'), []);
+  assert.deepEqual(await find('', 'Account.open(1)', 'open'), []);
+});
+
+test('companion extensions expand type aliases in the declaring file on both sides', async () => {
+  const files = [
+    document('User.kt', 'package model\nclass User'),
+    document('Other.kt', 'package other\nclass User'),
+    document('Aliases.kt', 'package domain\nimport model.User as Real\ntypealias Account = Real'),
+    document('Public.kt', 'package api\nimport domain.Account as Imported\ntypealias Client = Imported'),
+    document('Factory.kt', `package factory
+import api.Client as Receiver
+import other.User
+companion fun Receiver.create(id: Int) = Receiver()
+companion val User.create: Int get() = 2`),
+    document('Direct.kt', 'package factory\nimport model.User\ncompanion fun User.direct() = User()'),
+  ];
+  const find = async (target: string, expression: string, selected: string) => {
+    const caller = document('Caller.kt', `package app
+import ${target} as Person
+import factory.create as make
+import factory.direct
+val result = ${expression}`, selected);
+    const results = await resolveNavigation(caller, new NameResolver(lookup([...files, caller])));
+    return results.map(t => [t.file, t.declaration.kind, t.declaration.name]);
+  };
+  for (const target of ['model.User', 'domain.Account', 'api.Client']) {
+    assert.deepEqual(await find(target, 'Person.make(id = 1)', 'make'), [['Factory.kt', 'FUN', 'create']]);
+    assert.deepEqual(await find(target, 'Person.make(id = 1)', 'id'), [['Factory.kt', 'VALUE_PARAMETER', 'id']]);
+    assert.deepEqual(await find(target, 'Person.direct()', 'direct'), [['Direct.kt', 'FUN', 'direct']]);
+  }
+  assert.deepEqual(await find('other.User', 'Person.make', 'make'), [['Factory.kt', 'PROPERTY', 'create']]);
+});
+
+test('qualified and imported aliases keep the direct companion member ahead of an extension', async () => {
+  const model = document('User.kt', 'package model\nclass User { companion { fun create() = User() } }');
+  const alias = document('Alias.kt', 'package domain\nimport model.User\ntypealias Account = User');
+  const ext = document('Factory.kt', 'package factory\nimport model.User\ncompanion fun User.create() = User()');
+  for (const source of ['val item = domain.Account.create()', 'import domain.Account as A\nval item = A.create()']) {
+    const caller = document('Caller.kt', 'package app\nimport factory.create\n' + source, 'create');
+    const results = await resolveNavigation(caller, new NameResolver(lookup([model, alias, ext, caller])));
+    assert.deepEqual(results.map(item => item.file), ['User.kt']);
+  }
+});
+
+test('aliases to standard and explicitly imported library types work without source declarations', async () => {
+  const aliases = document('Aliases.kt', `package types
+import platform.Remote as Target
+typealias Text = String
+typealias Service = Target`);
+  const extensions = document('Extensions.kt', `package ext
+import types.Text
+import platform.Remote
+companion val Text.empty: String get() = ""
+companion fun Remote.connect() = 1`);
+  for (const [receiver, name] of [['Text', 'empty'], ['String', 'empty'], ['Service', 'connect']]) {
+    const caller = document('Caller.kt', `package app
+import types.*
+import ext.*
+val x = ${receiver}.${name}`, name);
+    const results = await resolveNavigation(caller, new NameResolver(lookup([aliases, extensions, caller])));
+    assert.deepEqual(results.map(t => t.declaration.name), [name], receiver);
+  }
+});
+
+test('cyclic and ambiguous companion receiver aliases do not select an extension', async () => {
+  const files = [
+    document('A.kt', 'package a\nclass User\ntypealias Account = User'),
+    document('B.kt', 'package b\nclass User\ntypealias Account = User'),
+    document('Aliases.kt', 'package types\nimport a.*\nimport b.*\ntypealias Ambiguous = User\ntypealias X = Y\ntypealias Y = X'),
+    document('Factory.kt', 'package ext\nimport a.User\nimport types.*\ncompanion fun User.make() {}\ncompanion fun Ambiguous.bad() {}\ncompanion fun X.loop() {}'),
+  ];
+  for (const [receiver, name] of [['a.User', 'bad'], ['types.X', 'loop'], ['types.Ambiguous', 'make'], ['Account', 'make'], ['User', 'make']]) {
+    const caller = document('Caller.kt', `package app
+import a.*
+import b.*
+import ext.*
+val u = ${receiver}.${name}()`, name);
+    assert.deepEqual(await resolveNavigation(caller, new NameResolver(lookup([...files, caller]))), [], receiver);
+  }
+});
+
+test('renamed destructuring properties use the source type, never a same-named function or local', async () => {
+  const model = document('Model.kt', 'package model\nclass User(val name: String) { fun save() {} }');
+  for (const [value, field, expected] of [['u', 'name', ['name']], ['User("a")', 'name', ['name']], ['u', 'save', []]] as const) {
+    const caller = document('Caller.kt', `import model.User
+fun f(u: User) { val name = 1; (val alias = ${field}, val id) = ${value} }`, field);
+    const results = await resolveNavigation(caller, new NameResolver(lookup([model, caller])));
+    assert.deepEqual(results.map(t => t.declaration.name), expected);
+  }
+});
+
 test('moving a nested receiver type to another file preserves the single-file target', async () => {
   for (const initializer of ['val value: Value = Value()', 'val value = Value()']) {
     const model = `package demo\nclass Box { class Value { fun work() {} }; ${initializer} }`;

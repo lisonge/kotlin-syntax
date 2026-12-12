@@ -8,6 +8,26 @@ import kotlin.test.assertNull
 import li.songe.kotlin.parsing.parseFile
 
 class FileSymbolsTest {
+    @Test fun companionBlocksAndExtensionsKeepDistinctOwners() {
+        val source = """
+            class User {
+                companion {
+                    fun create() = User()
+                    private val secret = 1
+                }
+                val name = "name"
+            }
+            companion val User.empty: Result get() = Result()
+            fun User.save() {}
+        """.trimIndent()
+        val json = parseFile(source).fileSymbolsJson(source)
+        assertContains(json, "\"path\":[\"User\", \"create\"]")
+        assertContains(json, "\"path\":[\"User\", \"secret\"]")
+        assertContains(json, "\"typePath\":[\"Result\"]")
+        assertContains(json, "\"companionReceiver\":[\"User\"]")
+        assertEquals(1, json.split("\"companionReceiver\"").size - 1)
+    }
+
     @Test fun objectMembersHaveQualifiedPathsAndRespectVisibility() {
         val source = """
             package li.gkd.db

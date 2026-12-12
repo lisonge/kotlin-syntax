@@ -15,6 +15,9 @@ class KtIntersectionType(n: SyntaxNode, s: String, p: PsiElement?) : KtTypeEleme
     fun getLeftTypeRef() = childrenOf<KtTypeReference>().firstOrNull()
     fun getRightTypeRef() = childrenOf<KtTypeReference>().getOrNull(1)
 }
+class KtUnionType(n: SyntaxNode, s: String, p: PsiElement?) : KtTypeElement(n, s, p) {
+    val typeReferences get() = childrenOf<KtTypeReference>()
+}
 class KtFunctionType(n: SyntaxNode, s: String, p: PsiElement?) : KtTypeElement(n, s, p) {
     val contextReceiverList get() = child<KtContextReceiverList>()
     val receiver get() = token("FUNCTION_TYPE_RECEIVER")?.child<KtTypeReference>()

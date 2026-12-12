@@ -1,10 +1,10 @@
 package li.songe.kotlin.builder
 
-/** Port of Kotlin 2.4.21 SemanticWhitespaceAwarePsiBuilderImpl (Apache-2.0). */
+/** Port of Kotlin 2.5.0 SemanticWhitespaceAwarePsiBuilderImpl (Apache-2.0). */
 class SemanticBuilder(val delegate: SyntaxBuilder) {
     private val newlines = mutableListOf(true)
     private val joining = mutableListOf(true)
-    private val complex = setOf("SAFE_ACCESS", "ELVIS", "EXCLEXCL")
+    private val complex = setOf("SAFE_ACCESS", "ERROR_SAFE_ACCESS", "ELVIS", "EXCLEXCL")
 
     fun disableNewlines() { newlines += false }
     fun enableNewlines() { newlines += true }
@@ -30,12 +30,14 @@ class SemanticBuilder(val delegate: SyntaxBuilder) {
         kind == "QUEST" && delegate.rawLookup(steps) == "DOT" -> "SAFE_ACCESS"
         kind == "QUEST" && delegate.rawLookup(steps) == "COLON" -> "ELVIS"
         kind == "EXCL" && delegate.rawLookup(steps) == "EXCL" -> "EXCLEXCL"
+        kind == "OR" && delegate.rawLookup(steps) == "DOT" -> "ERROR_SAFE_ACCESS"
         else -> kind
     }
     val tokenType: String? get() = if (joining.last()) joined(delegate.tokenType, 1) else delegate.tokenType
     val tokenText: String? get() = if (joining.last()) when (tokenType) {
         "ELVIS" -> "?:"
         "SAFE_ACCESS" -> "?."
+        "ERROR_SAFE_ACCESS" -> "|."
         // Preserve the official adapter's raw text for EXCLEXCL.
         else -> delegate.tokenText
     } else delegate.tokenText

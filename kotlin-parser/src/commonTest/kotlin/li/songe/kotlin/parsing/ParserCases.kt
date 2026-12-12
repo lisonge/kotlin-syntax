@@ -17,6 +17,7 @@ object ParserCases {
         "fun interface Action { fun run() }", "class C : Base(), I", "object O : I by delegate",
         "class C<T> where T : Any, T : I {}", "fun <T> f(x: T): T where T : Any = x", "typealias A<T> where T : Any = T",
         "enum class E { A, B, C; fun f() {} }", "enum class E(val x: Int) { A(1), B(x = 2) }", "enum class E {}",
+        "enum class E(val i: Int) { open(1), data(2) }", "enum class E { private {}, value {} }",
         "class C { constructor() {} }", "class C() { constructor(x: Int) : this() {} }",
         "class C { constructor(x: Int) : super(x) {} }", "val s = \"hello\\nworld\"", "val s = \"hello ${'$'}name\"",
         "val s = \"value: ${'$'}{42}\"", "fun f(): Int { return 42 }", "fun f() { return; }",

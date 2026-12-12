@@ -25,6 +25,13 @@ internal fun unusedImports(file: KtFile): List<PsiElement> {
     fun visit(e: PsiElement) {
         if (e is KtImportList || e is KtPackageDirective) return
         if (e is KtReferenceExpression && e.children.isEmpty()) used.add(e.text.trim('`'))
+        // Parenthesized destructuring can read an extension property even for an unused binding.
+        // The short form depends on compiler flags. Renames already have an explicit RHS reference.
+        if (e is KtDestructuringDeclaration && e.lPar?.kind == "LPAR") {
+            for (entry in e.entries) {
+                if (entry.initializer == null) entry.name?.let(used::add)
+            }
+        }
         if (e is PsiComment && e.text.startsWith("/**")) {
             used.addAll(kdocReferences(e.text))
         }

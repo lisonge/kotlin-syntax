@@ -116,6 +116,38 @@ class DefinitionIndexTest {
         check("enum class E { «A», B; fun f() = ‹A› }")
     }
 
+    @Test fun destructuredBindingsAndRenamedProperties() {
+        check("fun f(p: Point) { (val «x», val y) = p; use(‹x›) }")
+        check("fun f(p: Point) { (val «left» = x, var y) = p; use(‹left›) }")
+        check("fun f(«p»: Point) { (val p = x, val y) = ‹p› }")
+        check("fun f() { for ((val «left» = x, val y) in points) use(‹left›) }")
+        check("fun f() { points.map { (val left = x, val «y») -> ‹y› } }")
+        check("fun f(p: Point) { val x = 1; (val left = ‹x›, val y) = p }")
+        check("class Bag(val x: Int); fun f(bag: Bag) { bag.map { (val left = ‹x›, val y) -> left } }")
+        val source = "(val left = x, val y) = point"
+        val document = IncrementalDocument(source, script = true)
+        assertEquals(null, document.externalReferenceAt(source.indexOf("x")))
+        assertEquals("point", document.externalReferenceAt(source.indexOf("point"))?.name)
+    }
+
+    @Test fun implicitCompanionScope() {
+        check("class User { companion { fun «create»() = User() }; fun f() = ‹create›() }")
+        check("class User { companion { val «id» = 1 }; companion { val next = ‹id› + 1 } }")
+        check("class User { companion { fun create() = 1 }; fun «create»() = 2; fun f() = ‹create›() }")
+        check("class User { companion { fun «create»() = 1; fun f() = ‹create›() }; fun create() = 2 }")
+        check("class User { companion { fun f() = ‹id› }; val id = 1 }")
+        check("class User(val id: Int) { companion { fun f() = ‹id› } }")
+        check("class User { fun f() = ‹create›() }; companion fun User.«create»() = User()")
+        check("class User { fun f(«id»: Int) = ‹id› }; companion val User.id get() = 42")
+        check("class User { companion { val «id» = 1 } }; companion fun User.f() = ‹id›")
+        check("class User { companion { private val id = 1 } }; companion fun User.f() = ‹id›")
+        check("class User; companion fun User.«create»() = User(); companion fun User.f() = ‹create›()")
+        check("class User { companion object { fun create() {} }; fun f() = ‹create›() }; companion fun User.«create»() {}")
+        check("class User { companion object { fun «create»() {} }; fun f() = ‹create›() }")
+        check("companion fun String.«create»() = 1; companion fun String.f() = ‹create›()")
+        check("class User; companion fun User.create() = User(); fun f() = ‹create›()")
+    }
+
     @Test fun unsupportedNamesDoNotGuess() {
         check("val name = 1\nfun f(value: ExternalType) = value.‹name›")
         check("import example.foo\nfun f(obj: Any) = obj.‹foo›()")

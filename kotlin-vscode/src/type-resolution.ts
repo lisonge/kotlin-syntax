@@ -1,5 +1,5 @@
 import { defaultTypes } from './default-types.ts';
-import { accessible, candidates, declarationPaths, resolution, samePath, typeKinds, uniqueSymbols,
+import { accessible, candidates, declarationPaths, resolution, samePath, symbolIdentity, typeKinds, uniqueSymbols,
   type Resolution, type SymbolContext, type SymbolLocation, type SymbolLookup } from './symbols.ts';
 
 export interface TypeIdentity { path: string[]; provenance: 'declaration' | 'import' | 'qualified' | 'stdlib'; declarations: SymbolLocation[] }
@@ -81,15 +81,65 @@ export class NameResolver {
   async declarations(path: string[], context: SymbolContext): Promise<Resolution<SymbolLocation>> {
     return resolution(uniqueSymbols(candidates(await this.bind(path, context, false)).flatMap(item => item.declarations)));
   }
+
+  /** The caller supplies the imported name, but the extension's own file binds its receiver type. */
+  async companionExtensions(name: string, receiver: string[], context: SymbolContext): Promise<SymbolLocation[]> {
+    const { imports, packageName } = context.symbols;
+    const tiers = [
+      imports.filter(item => !item.star && item.name === name).map(item => item.path),
+      [[...packageName, name]],
+      imports.filter(item => item.star).map(item => [...item.path, name]),
+    ];
+    for (const paths of tiers) {
+      const matches: SymbolLocation[] = [];
+      for (const path of paths) for (const item of await this.at(path, context, false)) {
+        const target = item.declaration.companionReceiver;
+        if (!target) continue;
+        const type = await this.expandedType(target, item);
+        if (type && samePath(type.path, receiver)) matches.push(item);
+      }
+      if (matches.length) return uniqueSymbols(matches);
+    }
+    return [];
+  }
+
   type(path: string[], context: SymbolContext): Promise<Resolution<TypeIdentity>> {
     const key = JSON.stringify([context.file, context.declaration?.nameStart, context.offset, path]);
     let result = this.types.get(key);
     if (!result) { result = this.bind(path, context, true); this.types.set(key, result); }
     return result;
   }
-  async typeDeclarations(path: string[], context: SymbolContext): Promise<SymbolLocation[]> {
-    const type = await this.type(path, context);
-    if (type.status !== 'resolved') return [];
-    return type.value.declarations.length ? type.value.declarations : this.at(type.value.path, context, true);
+
+  /** Expand each alias in its own file. Library types retain their identity without a source declaration. */
+  async expandedType(path: string[], context: SymbolContext): Promise<TypeIdentity | undefined> {
+    const seen = new Set<string>();
+    while (path.length) {
+      const type = await this.type(path, context);
+      if (type.status !== 'resolved') return;
+      const declarations = type.value.declarations.length ? type.value.declarations : await this.at(type.value.path, context, true);
+      const alias = declarations.find(item => item.declaration.kind === 'TYPEALIAS');
+      if (!alias) return { ...type.value, declarations };
+      const key = symbolIdentity(alias);
+      if (declarations.length !== 1 || seen.has(key)) return;
+      seen.add(key);
+      context = alias;
+      path = alias.declaration.typePath;
+    }
+  }
+
+  /** Follow only explicit annotations, type aliases and verified constructor initializers. */
+  async receiverTypes(item: SymbolLocation): Promise<TypeIdentity[]> {
+    const d = item.declaration;
+    if (d.kind === 'CLASS' || d.kind === 'OBJECT_DECLARATION') return this.identified([item]);
+    if (d.typePath.length || d.kind === 'TYPEALIAS') {
+      const type = await this.expandedType(d.typePath, item);
+      return type ? [type] : [];
+    }
+    if (!d.constructorPath.length) return [];
+    const targets = candidates(await this.declarations(d.constructorPath, item));
+    if (targets.some(target => !typeKinds.has(target.declaration.kind))) return [];
+    const result: TypeIdentity[] = [];
+    for (const target of targets) result.push(...await this.receiverTypes(target));
+    return result;
   }
 }

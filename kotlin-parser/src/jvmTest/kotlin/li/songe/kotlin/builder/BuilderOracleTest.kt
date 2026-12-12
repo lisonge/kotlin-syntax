@@ -3,6 +3,7 @@ package li.songe.kotlin.builder
 import org.jetbrains.kotlin.com.intellij.lang.PsiBuilder
 import org.jetbrains.kotlin.com.intellij.lang.WhitespacesAndCommentsBinder
 import org.jetbrains.kotlin.com.intellij.lang.WhitespacesBinders
+import org.jetbrains.kotlin.com.intellij.lang.impl.PsiBuilderImpl
 import org.jetbrains.kotlin.parsing.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -33,8 +34,11 @@ class BuilderOracleTest {
                 "precede" -> markers[s.id] = markers.getValue(s.other).precede()
                 "error" -> markers.getValue(s.id).error(s.value)
                 "pointError" -> b.error(s.value)
-                "doneBefore" -> markers.getValue(s.id).doneBefore(OfficialBuilder.type(s.value), markers.getValue(s.other))
-                "errorBefore" -> markers.getValue(s.id).errorBefore(s.value, markers.getValue(s.other))
+                // Kotlin 2.5 exposes the before-marker operations only on the concrete marker.
+                "doneBefore" -> (markers.getValue(s.id) as PsiBuilderImpl.StartMarker)
+                    .doneBefore(OfficialBuilder.type(s.value), markers.getValue(s.other))
+                "errorBefore" -> (markers.getValue(s.id) as PsiBuilderImpl.StartMarker)
+                    .errorBefore(s.value, markers.getValue(s.other))
                 "bind" -> markers.getValue(s.id).setCustomEdgeTokenBinders(binder(s.value), binder(s.other))
                 else -> error(s.op)
             }

@@ -178,6 +178,8 @@ test('built CLI supports stdin, scripts, unicode, line endings, help and version
   const dir = await fixture(t);
   assert.equal(run(dir, [], raw).stdout, formatted);
   assert.equal(run(dir, ['--stdin-filepath', 'test.kts'], 'println(1+2)').stdout, 'println(1 + 2)\n');
+  assert.equal(run(dir, ['--stdin-filepath', 'test.kts'], 'val s:String|Failure=read() |. trim()').stdout,
+    'val s: String | Failure = read()|.trim()\n');
   assert.equal(run(dir, ['-'], 'fun f(){\r\nprintln(1)\r\n}').stdout, 'fun f() {\r\n    println(1)\r\n}\r\n');
   assert.equal(run(dir, ['--help']).status, 0);
   assert.match(run(dir, ['--help']).stdout, /--max-width/);

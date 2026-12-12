@@ -2,7 +2,7 @@
 
 Kotlin syntax highlighting and definition navigation for VS Code. Supports `.kt` and `.kts` files, follows your editor theme, and works without a JVM language server or Gradle project import.
 
-Powered by a portable adaptation of the official Kotlin parser, compiled to WebAssembly with Kotlin/Wasm. Try the same parser in the [online playground](https://kotlin-syntax.pages.dev).
+Powered by a portable adaptation of the official Kotlin 2.5.0 parser, compiled to WebAssembly with Kotlin/Wasm. Try the same parser in the [online playground](https://kotlin-syntax.pages.dev).
 
 <img referrerpolicy="no-referrer" alt="Kotlin highlighting in the web playground with One Dark Pro" src="https://github.com/user-attachments/assets/a0150858-991f-4b0e-a135-c72bd19e647a" />
 
@@ -43,6 +43,8 @@ Styles are `KOTLINLANG` (default), `GOOGLE`, and `META`. Each style controls ind
 The formatter also reads the nearest `kotlin-format.json`, `kotlin-format.config.js`, `kotlin-format.config.mjs` or `kotlin-format.config.ts`, searching from the source file up to the nearest package/Git root. Project options override corresponding VS Code settings. JSON uses `JSON.parse`; module configs are ESM-only and export an object through `export default`. CommonJS and `.cjs` are not supported. TS uses the host's native type stripping and supports erasable syntax. Module configs require a trusted workspace. JSONC is not supported. Edits to the config entry are picked up on the next format; restart the editor after editing imported helpers. The CLI uses the same reader. Supported properties are `style`, `maxWidth` (1–999), `removeUnusedImports` and `preserveLambdaBreaks`; the latter two default to `true`. Untitled documents use VS Code settings.
 
 Highlighting stays within the current file. Navigation can also search workspace `.kt` source files; ambiguous matches may appear as multiple candidates, and unresolved imports can lead to the import statement.
+
+F12 on `User.create()` can find a Kotlin 2.5 companion block member or a visible `companion fun User.create()`. The same applies to companion properties. In `(val nick = name, val id) = user`, F12 on `name` can find the original property when `user` has an explicit type or a simple constructor initializer.
 
 Expect/actual lookup searches sibling source sets in the same module under `src/<name>Main/kotlin` or `src/<name>Test/kotlin`, keeping Main and Test separate. It supports functions, extension functions/properties, types, directly declared members, constructors, enum entries and type-level `actual typealias` navigation. Package names, declaration paths and explicit parameter/receiver signatures narrow the candidates; file names and package directory layouts need not match. Receiver and parameter types follow enclosing scopes and import priority; ambiguous or unavailable type identities are not paired by guessed names. External star-imported types need available workspace source. Searches run only when the editor requests navigation, including Ctrl-hover previews. No CodeLens or background project content scan is added. Custom source roots, Gradle `dependsOn` relationships, general type-alias expansion and members supplied by an aliased external type are not resolved.
 

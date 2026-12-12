@@ -9,6 +9,8 @@ object AnnotationTypeCases {
         "fun <@A T> f(@B x: T): @C T = x", "typealias F = @A String", "val xs: List<@A String>",
         "@", "@:A class C", "@bad:A class C", "@file:", "@[] class C", "@[A, B] class C", "@ A class C",
         "fun String.f()", "fun String?.f(): Int = 1", "val String.size: Int get() = 1",
+        "fun (A | B).f(): A | B", "fun A | B.f()", "val f: (A | B) -> C | D",
+        "val x: A |", "val x: A | | B", "fun f(x: A |, y: Int)", "val x = a as? (A | B)",
         "fun <T> List<T>.first(): T", "val <T> List<T>.first: T", "fun a.b.C.f()",
         "fun @A String.f()", "fun @receiver:A String.f()", "fun @A f()", "fun (String).f()",
         "fun ((Int) -> String).f()", "fun ((Int) -> String)?.f()", "val (String).x: Int",

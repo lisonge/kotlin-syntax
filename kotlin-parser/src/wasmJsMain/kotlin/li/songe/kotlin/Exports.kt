@@ -43,6 +43,8 @@ fun documentSymbols(id: Int): String = documents.getValue(id).let { it.tree.file
 @JsExport
 fun documentNavigationQuery(id: Int, offset: Int): String = documents.getValue(id).navigationQueryAt(offset)
 @JsExport
+fun documentDefinitionNeedsWorkspace(id: Int, offset: Int): Boolean = documents.getValue(id).definitionNeedsWorkspace(offset)
+@JsExport
 fun documentExternalReference(id: Int, offset: Int): String = documents.getValue(id).externalReferenceAt(offset)?.let {
     """{"name":${jsonString(it.name)},"type":${it.type},"constructorOnly":${it.constructorOnly},"importOnly":${it.importOnly}}"""
 } ?: "null"

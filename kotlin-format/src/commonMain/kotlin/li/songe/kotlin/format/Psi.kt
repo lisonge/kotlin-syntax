@@ -190,8 +190,9 @@ class KtDestructuringDeclarationEntry(n: SyntaxNode, s: String, p: PsiElement?) 
 open class KtQualifiedExpression(n: SyntaxNode, s: String, p: PsiElement?) : KtExpression(n, s, p) {
     val receiverExpression get() = childrenOf<KtExpression>().first()
     val selectorExpression get() = childrenOf<KtExpression>().getOrNull(1)
-    val operationSign get() = KtSingleValueToken(if (kind == "SAFE_ACCESS_EXPRESSION") "SAFE_ACCESS" else "DOT", if (kind == "SAFE_ACCESS_EXPRESSION") "?." else ".")
-    val operationTokenNode get() = (token("DOT") ?: token("SAFE_ACCESS"))!!.node
+    private val operation get() = allChildren.first { it.kind == "DOT" || it.kind == "SAFE_ACCESS" || it.kind == "ERROR_SAFE_ACCESS" }
+    val operationSign get() = operation.let { KtSingleValueToken(it.kind, it.text) }
+    val operationTokenNode get() = operation.node
 }
 class KtDotQualifiedExpression(n: SyntaxNode, s: String, p: PsiElement?) : KtQualifiedExpression(n, s, p)
 class KtBinaryExpression(n: SyntaxNode, s: String, p: PsiElement?) : KtExpression(n, s, p) {

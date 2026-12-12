@@ -36,9 +36,9 @@ kotlin {
         commonMain.dependencies { implementation(project(":kotlin-parser")) }
         commonTest.dependencies { implementation(libs.kotlin.test) }
         jvmTest.dependencies {
-            // Keep ktfmt's parser on the same syntax target as kotlin-parser.
+            // ktfmt 0.65 references the pre-2.5 type of KtStubElementTypes.CONTEXT_PARAMETER_LIST.
             implementation(libs.kotlin.compiler.get().copy().apply {
-                version { strictly(libs.versions.kotlin.get()) }
+                version { strictly(libs.versions.ktfmtCompiler.get()) }
             })
             implementation("org.jetbrains.kotlinx:ktfmt:${ktfmt["version"]}")
             implementation("com.google.googlejavaformat:google-java-format:${googleJavaFormat["version"]}")
@@ -50,7 +50,8 @@ tasks.named<Test>("jvmTest") {
     dependsOn(prepareUpstreamCases)
     systemProperty("ktfmt.cases", upstreamCases.get().asFile.absolutePath)
     systemProperty("ktfmt.cases.count", (upstream["files"] as Map<*, *>).size.toString())
-    systemProperty("kotlin.syntax.version", libs.versions.kotlin.get())
+    systemProperty("ktfmt.compiler.version", libs.versions.ktfmtCompiler.get())
+    systemProperty("kotlin.runtime.version", libs.versions.kotlin.get())
     inputs.dir(upstreamCases)
     inputs.file("upstream/metadata.json")
     outputs.dir(layout.buildDirectory.dir("oracle"))

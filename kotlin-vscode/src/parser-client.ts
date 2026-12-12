@@ -1,10 +1,12 @@
 import { Worker } from 'node:worker_threads';
 import type { Snapshot, Response, Edit, Request } from './protocol.ts';
 export interface ClientOptions { timeoutMs?: number; maxFailures?: number; log?: (level: 'info' | 'debug' | 'error', message: string) => void; onBlocked?: () => void }
+interface DefinitionCandidates { data: Uint32Array; needsWorkspace: boolean }
+type JobResult = Uint32Array | DefinitionCandidates | string | undefined;
 interface Job {
   request: number; snapshot: Snapshot;
   queueKey: string; definitionOffset?: number; symbols: boolean;
-  resolve(value: Uint32Array | string | undefined): void; reject(error: Error): void;
+  resolve(value: JobResult): void; reject(error: Error): void;
   cleanup(): void; settled: boolean;
 }
 /** One running request plus the latest queued request per document and operation. */
@@ -49,11 +51,14 @@ export class ParserClient {
   request(snapshot: Snapshot, signal?: AbortSignal): Promise<Uint32Array | undefined> {
     return this.enqueue(snapshot, signal) as Promise<Uint32Array | undefined>;
   }
-  definitions(snapshot: Snapshot, offset: number, signal?: AbortSignal): Promise<Uint32Array | undefined> {
-    return this.enqueue(snapshot, signal, offset) as Promise<Uint32Array | undefined>;
+  definitionCandidates(snapshot: Snapshot, offset: number, signal?: AbortSignal): Promise<DefinitionCandidates | undefined> {
+    return this.enqueue(snapshot, signal, offset) as Promise<DefinitionCandidates | undefined>;
+  }
+  async definitions(snapshot: Snapshot, offset: number, signal?: AbortSignal): Promise<Uint32Array | undefined> {
+    return (await this.definitionCandidates(snapshot, offset, signal))?.data;
   }
   symbols(snapshot: Snapshot, signal?: AbortSignal, offset?: number): Promise<string | undefined> { return this.enqueue(snapshot, signal, offset, true) as Promise<string | undefined>; }
-  private enqueue(snapshot: Snapshot, signal?: AbortSignal, definitionOffset?: number, symbols = false): Promise<Uint32Array | string | undefined> {
+  private enqueue(snapshot: Snapshot, signal?: AbortSignal, definitionOffset?: number, symbols = false): Promise<JobResult> {
     if (this.disposed) return Promise.reject(new Error('Parser client disposed'));
     if (this.blocked) return Promise.reject(new Error('Parser paused after repeated failures; restart the parser to retry'));
     if (signal?.aborted) return Promise.resolve(undefined);
@@ -91,7 +96,7 @@ export class ParserClient {
     this.invalidate(key);
     try { this.worker?.postMessage({ kind: 'close', key }); } catch (error) { this.fail(error instanceof Error ? error : new Error(String(error))); }
   }
-  private finish(job: Job, data?: Uint32Array | string, error?: Error) {
+  private finish(job: Job, data?: JobResult, error?: Error) {
     if (job.settled) return;
     job.settled = true; job.cleanup();
     if (error) job.reject(error); else job.resolve(data);
@@ -123,7 +128,8 @@ export class ParserClient {
         this.clearTimer(); this.failures = 0;
         this.log('debug', `Request ${response.request} completed in ${Date.now() - this.started} ms`);
         const job = this.active; this.active = undefined;
-        this.finish(job, response.data);
+        this.finish(job, response.kind === 'result' && job.definitionOffset !== undefined
+          ? { data: response.data, needsWorkspace: !!response.needsWorkspace } : response.data);
         this.pump();
         if (!this.active) worker.unref();
       });

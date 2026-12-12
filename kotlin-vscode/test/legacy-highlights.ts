@@ -15,13 +15,14 @@ export function highlights(tree: Node): Highlight[] {
     else if (['INTEGER_LITERAL', 'FLOAT_LITERAL'].includes(kind)) type = 'number';
     else if (kind.endsWith('_KEYWORD') || ['AS_SAFE', 'NOT_IN', 'NOT_IS'].includes(kind)) type = 'keyword';
     else if (kind === 'IDENTIFIER') {
-      const declarations: Record<string, string> = { CLASS: 'class', OBJECT_DECLARATION: 'class', TYPEALIAS: 'type', FUN: 'function', PROPERTY: 'property', VALUE_PARAMETER: 'parameter', TYPE_PARAMETER: 'typeParameter', ENUM_ENTRY: 'enumMember' };
+      const declarations: Record<string, string> = { CLASS: 'class', OBJECT_DECLARATION: 'class', TYPEALIAS: 'type', FUN: 'function', PROPERTY: 'property', VALUE_PARAMETER: 'parameter', TYPE_PARAMETER: 'typeParameter', ENUM_ENTRY: 'enumMember', DESTRUCTURING_DECLARATION_ENTRY: 'variable' };
       type = declarations[parent ?? '']; declaration = !!type;
       const owner = parents.at(-1);
       const flags = owner?.children.find(n => n.kind === 'MODIFIER_LIST')?.children ?? [];
       const container = parents.slice(0,-1).findLast((n,i) => ['KT_FILE','SCRIPT','CLASS_BODY','BLOCK','FUN','FUNCTION_LITERAL','PROPERTY_INITIALIZER'].includes(n.kind) && !(n.kind === 'BLOCK' && parents[i-1]?.kind === 'SCRIPT'));
       if (declaration) {
-        if (owner?.children.some(n => n.kind === 'VAL_KEYWORD')) modifiers |= 2;
+        const sharedVal = parent === 'DESTRUCTURING_DECLARATION_ENTRY' && parents.at(-2)?.children.some(n => n.kind === 'VAL_KEYWORD');
+        if (sharedVal || owner?.children.some(n => n.kind === 'VAL_KEYWORD')) modifiers |= 2;
         if (flags.some(n => n.kind === 'ABSTRACT_KEYWORD')) modifiers |= 4;
         if (flags.some(n => n.kind === 'SUSPEND_KEYWORD')) modifiers |= 8;
       }
@@ -32,8 +33,10 @@ export function highlights(tree: Node): Highlight[] {
       }
       if (parent === 'PROPERTY' && !['CLASS_BODY','KT_FILE','SCRIPT'].includes(container?.kind ?? '')) type = 'variable';
       if (parent === 'VALUE_PARAMETER' && owner?.children.some(n => ['VAL_KEYWORD','VAR_KEYWORD'].includes(n.kind))) type = 'property';
-      if (parent === 'FUN' && container?.kind === 'CLASS_BODY') type = 'method';
+      if (parent === 'FUN' && (container?.kind === 'CLASS_BODY' ||
+          (flags.some(n => n.kind === 'COMPANION_KEYWORD') && owner?.children.some(n => n.kind === 'DOT')))) type = 'method';
       if (parent === 'LABEL') type = 'label';
+      if (parent === 'REFERENCE_EXPRESSION' && parents.at(-2)?.kind === 'DESTRUCTURING_DECLARATION_ENTRY') type = 'property';
       if (!type) {
         if (parents.some(p => p.kind === 'VALUE_ARGUMENT_NAME')) type = 'parameter';
         else if (parents.some(p => ['PACKAGE_DIRECTIVE', 'IMPORT_DIRECTIVE'].includes(p.kind))) type = 'namespace';
@@ -41,7 +44,7 @@ export function highlights(tree: Node): Highlight[] {
         else if (parents.at(-2)?.kind === 'CALL_EXPRESSION') type = 'function';
         else type = 'variable';
       }
-    } else if (parent === 'OPERATION_REFERENCE' || ['EQ', 'ARROW', 'COLONCOLON', 'SAFE_ACCESS'].includes(kind)) type = 'operator';
+    } else if (parent === 'OPERATION_REFERENCE' || ['EQ', 'ARROW', 'COLONCOLON', 'SAFE_ACCESS', 'OR', 'ERROR_SAFE_ACCESS'].includes(kind)) type = 'operator';
     if (type) output.push({ start: node.start, end: node.end, type: tokenTypes.indexOf(type), modifiers: modifiers | (declaration ? 1 : 0) });
   }
   visit(tree, []); return output;

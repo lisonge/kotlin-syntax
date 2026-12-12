@@ -72,6 +72,8 @@ val color = Color.RED
 val qualified = navigation.models.Config.enabled
 fun use(p: Person, h: Human) { p.name; p.save(); h.name }
 fun nullable(p: Person?) = p?.name
+fun fallible(p: Person | Missing) = p|.name
+fun unpack(p: Person) { (val label = name) = p; println(label) }
 fun construct() { val p = Person("a"); p.name; val alias = p; alias.save() }
 fun shadow(Config: Any) = Config.enabled
 fun factory(Person: () -> Any) { val p = Person(); p.name }
@@ -83,7 +85,8 @@ val invalid = Person.name`;
     ['Config.enabled', 'enabled'], ['Config.read()', 'read'], ['Person.Nested', 'Nested'],
     ['Person.version', 'version'], ['Person.Companion.version', 'version'], ['Color.RED', 'RED'],
     ['navigation.models.Config.enabled', 'enabled'], ['p.name;', 'name'], ['p.save()', 'save'],
-    ['h.name', 'name'], ['p?.name', 'name'], ['p.name; val alias', 'name'], ['alias.save()', 'save'],
+    ['label = name', 'name'],
+    ['h.name', 'name'], ['p?.name', 'name'], ['p|.name', 'name'], ['p.name; val alias', 'name'], ['alias.save()', 'save'],
   ]) {
     const position = memberSource.indexOf(fragment) + fragment.lastIndexOf(word);
     const result = await vscode.commands.executeCommand<VSCode.LocationLink[]>('vscode.executeDefinitionProvider', memberCaller, memberDoc.positionAt(position));
@@ -96,6 +99,91 @@ val invalid = Person.name`;
     const result = await vscode.commands.executeCommand<VSCode.LocationLink[]>('vscode.executeDefinitionProvider', memberCaller, memberDoc.positionAt(position));
     assert.equal(result?.length, 0, `Unsupported receiver ${fragment}`);
   }
+  const products = await write('navigation/models/Products.kt', `package navigation.models
+class Product {
+  companion {
+    fun create() = Product()
+    val version = 1
+  }
+}
+class Catalog`);
+  const factories = await write('navigation/factories/Factories.kt', `package navigation.factories
+import navigation.models.Catalog
+companion fun Catalog.load() = Catalog()
+companion val Catalog.empty get() = Catalog()
+companion fun Catalog.unimported() = Catalog()
+fun Catalog.ordinary() = this`);
+  await write('navigation/factories/Other.kt', `package navigation.factories
+class Other
+companion fun Other.load() = Other()`);
+  const imported = await vscode.workspace.openTextDocument(await write('navigation/app/Imported.kt', `package navigation.app
+import navigation.models.Product
+import navigation.models.Catalog
+import navigation.factories.load
+import navigation.factories.empty
+import navigation.factories.ordinary
+fun use(p: Product, c: Catalog) {
+  Product.create(); Product.version
+  Catalog.load(); Catalog.empty
+  p.create(); p.version
+  c.load(); c.empty
+  Catalog.ordinary(); Catalog.unimported()
+}`));
+  const checkCompanion = async (doc: VSCode.TextDocument, access: string, destination?: VSCode.Uri, name = access.slice(access.lastIndexOf('.') + 1)) => {
+    const start = doc.getText().lastIndexOf(access);
+    assert.ok(start >= 0, access);
+    const position = doc.positionAt(start + access.length - name.length);
+    const result = await vscode.commands.executeCommand<VSCode.LocationLink[]>('vscode.executeDefinitionProvider', doc.uri, position);
+    assert.equal(result?.length, destination ? 1 : 0, `${doc.uri}: ${access}: ${JSON.stringify(result)}`);
+    if (!destination) return;
+    assert.equal(result[0].targetUri.toString(), destination.toString(), access);
+    assert.equal((await vscode.workspace.openTextDocument(destination)).getText(result[0].targetSelectionRange), name, access);
+  };
+  for (const access of ['Product.create', 'Product.version']) await checkCompanion(imported, access, products);
+  for (const access of ['Catalog.load', 'Catalog.empty']) await checkCompanion(imported, access, factories);
+  for (const access of ['p.create', 'p.version', 'c.load', 'c.empty', 'Catalog.ordinary', 'Catalog.unimported']) {
+    await checkCompanion(imported, access);
+  }
+  const noReceiver = await vscode.workspace.openTextDocument(await write('navigation/app/Missing.kt',
+    'package navigation.app\nimport navigation.factories.load\nval missing = Catalog.load()'));
+  await checkCompanion(noReceiver, 'Catalog.load');
+  const localFactory = await write('navigation/models/LocalFactory.kt',
+    'package navigation.models\ncompanion fun Catalog.local() = Catalog()');
+  const samePackage = await vscode.workspace.openTextDocument(await write('navigation/models/SamePackage.kt',
+    'package navigation.models\nval localCatalog = Catalog.local()'));
+  await checkCompanion(samePackage, 'Catalog.local', localFactory);
+  const block = await write('priority/models/Item.kt', `package priority.models
+class Item { companion { fun make(id: Int) = Item(); val rank = 1 } }`);
+  const localExtension = await vscode.workspace.openTextDocument(await write('priority/caller/Local.kt', `package priority.caller
+import priority.models.Item
+companion fun Item.make(id: Int) = "local"
+companion val Item.rank get() = "local"
+val made = Item.make(id = Item.rank)`));
+  await checkCompanion(localExtension, 'Item.make', block);
+  await checkCompanion(localExtension, 'Item.make(id', block, 'id');
+  await checkCompanion(localExtension, 'Item.rank', block);
+
+  const externalExtension = await write('priority/extensions/Make.kt', `package priority.extensions
+import priority.caller.Widget
+companion fun Widget.make(id: Int) = "external"
+companion val Widget.rank get() = 1`);
+  const localObject = await vscode.workspace.openTextDocument(await write('priority/caller/Widget.kt', `package priority.caller
+import priority.extensions.make
+import priority.extensions.rank
+class Widget { companion object { fun make(id: Int) = Widget(); val rank = 2 } }
+val w = Widget.make(id = Widget.rank)
+val explicit = Widget.Companion.make(1)`));
+  await checkCompanion(localObject, 'Widget.make', externalExtension);
+  await checkCompanion(localObject, 'Widget.make(id', externalExtension, 'id');
+  await checkCompanion(localObject, 'Widget.rank', externalExtension);
+  await checkCompanion(localObject, 'Widget.Companion.make', localObject.uri);
+
+  await write('priority/models/Alias.kt', 'package priority.models\ntypealias Alias = Item');
+  const aliasExtension = await write('priority/extensions/Alias.kt',
+    'package priority.extensions\nimport priority.models.Alias\ncompanion fun Alias.fromAlias() = Alias()');
+  const aliasUser = await vscode.workspace.openTextDocument(await write('priority/caller/Alias.kt',
+    'package priority.caller\nimport priority.models.Item\nimport priority.extensions.fromAlias\nval item = Item.fromAlias()'));
+  await checkCompanion(aliasUser, 'Item.fromAlias', aliasExtension);
   const nestedModel = await write('nested/Model.kt', 'package nested\nclass Box { class Value { fun work() {} }; val value: Value = Value() }');
   const nestedCaller = await write('nested/Caller.kt', 'package nested\nfun use(box: Box) { box.value.work() }');
   const nestedDoc = await vscode.workspace.openTextDocument(nestedCaller);

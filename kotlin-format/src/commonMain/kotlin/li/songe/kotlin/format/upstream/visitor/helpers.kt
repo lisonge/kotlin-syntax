@@ -521,6 +521,11 @@ internal inline fun formatIntersectionType(type: KtIntersectionType) {
 }
 
 context(_: FormatterStateHolder)
+internal inline fun formatUnionType(type: KtUnionType) {
+  formatter.typeFormatter.formatUnionType(type)
+}
+
+context(_: FormatterStateHolder)
 internal inline fun formatTypeProjection(type: KtTypeProjection) {
   formatter.typeFormatter.formatTypeProjection(type)
 }

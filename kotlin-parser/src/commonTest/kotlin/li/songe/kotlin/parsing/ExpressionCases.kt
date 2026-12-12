@@ -20,6 +20,9 @@ object ExpressionCases {
         "val f: context(logger: Logger) (Int) -> Unit", "val f: context() () -> Unit", "val f: context(Logger) Int",
         "context(logger: Logger) fun f()", "context(Logger) fun f()", "context(@A logger: Logger, config: Config) val x: Int",
         "typealias F = context(Logger) suspend (Int) -> Unit", "val f: suspend context(Logger) (Int) -> Unit",
-        "val x: T & Any", "fun <T> f(x: T & Any): T & Any", "@A(a = [1,, 2]) class C"
+        "val x: T & Any", "fun <T> f(x: T & Any): T & Any", "@A(a = [1,, 2]) class C",
+        "val x: T & Any | E | F?", "typealias R = List<A | B & Any>", "val x: (A | B)?",
+        "val x = a|.read()?.value", "val x = a\n|.read<Int>()", "val x = a | .b",
+        "val x = a is (A | B)", "val x = a as A | B"
     )
 }

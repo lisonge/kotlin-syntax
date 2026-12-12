@@ -1,21 +1,21 @@
 {
-  "commit": "9180ce6a7a7d3627f88b424717583f28ddca052d",
+  "commit": "9e595e8c8769c928d75875e38cf9daa27f10105e",
   "lexerPath": "compiler/psi/parser/src/org/jetbrains/kotlin/lexer/_JetLexer.java",
-  "version": "2.4.21",
-  "lexerSha256": "95b13011805f485c3a0c2789c0debbdf7f70118f359c1895102abb30fd9b0424",
+  "version": "2.5.0",
+  "lexerSha256": "8fffe7100000bf0ffc5a092f8faedd4839e1ae79211fadf15c091fddaa49ab74",
   "repository": "https://github.com/JetBrains/kotlin",
   "parserSources": [
     {
       "path": "compiler/psi/parser/src/org/jetbrains/kotlin/parsing/AbstractKotlinParsing.java",
-      "sha256": "ee755d9afc92737761fa87e108ec966d985fba9f42a808000e10ce55fae43def"
+      "sha256": "1bf9e368e365fea17ba26dcbf0c0aae9a52b803482fd3440e7deded46a57fde6"
     },
     {
       "path": "compiler/psi/parser/src/org/jetbrains/kotlin/parsing/KotlinExpressionParsing.java",
-      "sha256": "d526cf973efd6ffd9b651c388be564b3d5c9257127a02937f6244797bd863f1f"
+      "sha256": "7c98b8775e6ae8ac90bcec05097789d7e4075635ea9aea95f3528194b729ba4a"
     },
     {
       "path": "compiler/psi/parser/src/org/jetbrains/kotlin/parsing/KotlinParsing.java",
-      "sha256": "a3e9b24b71398b0b9aa8823151afdbfc9a2cd0dca6677105da3b96943fcff754"
+      "sha256": "23feda7f26652f274cb71d3dd5d5b032c06f79ab067f8567ef17a4b225a542f5"
     },
     {
       "path": "compiler/psi/parser/src/org/jetbrains/kotlin/parsing/KotlinWhitespaceAndCommentsBinders.kt",
@@ -23,13 +23,13 @@
     },
     {
       "path": "compiler/psi/parser/src/org/jetbrains/kotlin/parsing/SemanticWhitespaceAwarePsiBuilderImpl.java",
-      "sha256": "f85f19b2b089e2129de20c19c18d124f074bae98c404b3915a477d2bb8375fa5"
+      "sha256": "994c67ce6267a671872be03e77847d2acf91406fcadd72dfa7c36f7e52021f49"
     }
   ],
   "referenceSources": [
     {
       "path": "compiler/psi/parser/src/org/jetbrains/kotlin/lexer/Kotlin.flex",
-      "sha256": "523f43d01279c4dd04fc8e3c6cce8a6fc861ce4d337167dac154a0010ac872e8"
+      "sha256": "8dc54706fae0c152f7f57f38beeca142b0065266677eb68bf46876c4c693ce90"
     }
   ],
   "checksum": "SHA-256 of UTF-8 text with CRLF normalized to LF"

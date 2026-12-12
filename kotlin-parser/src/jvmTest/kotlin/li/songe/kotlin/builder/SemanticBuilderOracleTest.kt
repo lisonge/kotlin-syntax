@@ -6,7 +6,7 @@ import org.jetbrains.kotlin.parsing.SemanticWhitespaceAwarePsiBuilderImpl
 
 class SemanticBuilderOracleTest {
     @Test fun matchesOfficialAdapter() {
-        val sources = listOf("", "a?.b ?: c!!", "? . ? : ! !", "a\n/* comment */b", "a/*\n*/b", "a\r\nb",
+        val sources = listOf("", "a?.b ?: c!!", "a|.b?.c", "a | b || c", "? . ? : ! ! | .", "a\n/* comment */b", "a/*\n*/b", "a\r\nb",
             "#!/bin/kotlin\na", "a // tail\n", "!!?.?:", "a /* c */ ?. b", "a\n\n/** doc */ b")
         for (source in sources) for (join in listOf(true, false)) for (newline in listOf(true, false)) {
             OfficialBuilder.withBuilder(source) { base ->

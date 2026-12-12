@@ -46,13 +46,13 @@ export async function run() {
     const uri = vscode.Uri.parse(`untitled:formatter-test.${script ? 'kts' : 'kt'}`);
     const doc = await vscode.workspace.openTextDocument(uri);
     const edit = new vscode.WorkspaceEdit();
-    edit.insert(uri, new vscode.Position(0, 0), script ? 'println(1+2)' : 'fun f(){println("😀")}');
+    edit.insert(uri, new vscode.Position(0, 0), script ? 'println(1+2)' : 'fun f(user:User|Failure){println(user |. name?:"😀")}');
     assert.ok(await vscode.workspace.applyEdit(edit));
     const edits = await vscode.commands.executeCommand<VSCode.TextEdit[]>('vscode.executeFormatDocumentProvider', uri, { tabSize: 4, insertSpaces: true });
     assert.ok(edits?.length, 'Formatting edits returned');
     const formatted = new vscode.WorkspaceEdit(); formatted.set(uri, edits);
     assert.ok(await vscode.workspace.applyEdit(formatted));
-    const expected = script ? 'println(1 + 2)\n' : 'fun f() {\n    println("😀")\n}\n';
+    const expected = script ? 'println(1 + 2)\n' : 'fun f(user: User | Failure) {\n    println(user|.name ?: "😀")\n}\n';
     assert.equal(doc.getText(), expected.replaceAll('\n', doc.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n'));
     const again = await vscode.commands.executeCommand<VSCode.TextEdit[]>('vscode.executeFormatDocumentProvider', uri, { tabSize: 4, insertSpaces: true });
     assert.equal(again?.length ?? 0, 0, 'Formatted documents need no edits');
@@ -180,10 +180,10 @@ export async function run() {
     await fs.writeFile(formatPath, 'import unused.Foo\nfun f(){println(1)}');
     const doc = await vscode.workspace.openTextDocument(formatPath);
     const request = () => vscode.commands.executeCommand<VSCode.TextEdit[]>('vscode.executeFormatDocumentProvider', doc.uri, { tabSize: 4, insertSpaces: true });
-    const preview = (edits: VSCode.TextEdit[] | undefined) => {
-      let text = doc.getText();
-      for (const edit of [...edits ?? []].sort((a, b) => doc.offsetAt(b.range.start) - doc.offsetAt(a.range.start))) {
-        text = text.slice(0, doc.offsetAt(edit.range.start)) + edit.newText + text.slice(doc.offsetAt(edit.range.end));
+    const preview = (edits: VSCode.TextEdit[] | undefined, target = doc) => {
+      let text = target.getText();
+      for (const edit of [...edits ?? []].sort((a, b) => target.offsetAt(b.range.start) - target.offsetAt(a.range.start))) {
+        text = text.slice(0, target.offsetAt(edit.range.start)) + edit.newText + text.slice(target.offsetAt(edit.range.end));
       }
       return text.replaceAll('\r\n', '\n');
     };
@@ -192,6 +192,12 @@ export async function run() {
     await fs.writeFile(configPath, 'export default {style:"KOTLINLANG", removeUnusedImports:true};');
     const changed = await request();
     assert.equal(preview(changed), 'fun f() {\n    println(1)\n}\n', 'config edits invalidate cached formatting');
+    const patternPath = path.join(formatDir, 'pattern.kt');
+    await fs.writeFile(patternPath, 'import a.ext\nimport a.unused\nfun f(s:String){(val ext)=s}');
+    const pattern = await vscode.workspace.openTextDocument(patternPath);
+    const patternEdits = await vscode.commands.executeCommand<VSCode.TextEdit[]>('vscode.executeFormatDocumentProvider',
+      pattern.uri, { tabSize: 4, insertSpaces: true });
+    assert.equal(preview(patternEdits, pattern), 'import a.ext\n\nfun f(s: String) {\n    (val ext) = s\n}\n');
     await fs.rm(configPath);
     await fs.writeFile(path.join(formatDir, 'package.json'), '{"type":"module"}');
     await fs.writeFile(path.join(formatDir, 'kotlin-format.config.ts'), 'const style: string = "GOOGLE"; export default { style };');

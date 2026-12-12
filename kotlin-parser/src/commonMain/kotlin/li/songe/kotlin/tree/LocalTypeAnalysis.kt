@@ -12,6 +12,8 @@ internal class LocalTypeAnalysis(
     private data class Receiver(val owner: SyntaxNode, val instance: Boolean)
     private val declarations = mutableMapOf<Int, SyntaxNode>()
     private val members = mutableMapOf<Int, Map<String, List<SyntaxNode>>>()
+    private val companionMembers = mutableSetOf<Int>()
+    private val companionObjects = mutableMapOf<Int, SyntaxNode>()
     private val localValues = mutableSetOf<Int>()
     private val plainReceiverPaths = mutableSetOf<Int>()
     private val baseCache = mutableMapOf<Int, List<SyntaxNode>>()
@@ -39,10 +41,19 @@ internal class LocalTypeAnalysis(
                 node.children.none { it.kind == "PROPERTY_ACCESSOR" || it.kind == "BY_KEYWORD" }) localValues.add(identifier.start)
         }
         if (node.kind in ownerKinds) {
-            val direct = node.children.firstOrNull { it.kind == "CLASS_BODY" }?.children.orEmpty().filter { it.kind in declarationKinds }.toMutableList()
+            val direct = mutableListOf<SyntaxNode>()
+            node.forEachClassMember { member, block ->
+                if (member.kind in declarationKinds) {
+                    direct.add(member)
+                    if (block != null) companionMembers.add(member.start)
+                }
+            }
             direct += node.children.firstOrNull { it.kind == "PRIMARY_CONSTRUCTOR" }?.children?.firstOrNull { it.kind == "VALUE_PARAMETER_LIST" }?.children.orEmpty()
                 .filter { it.kind == "VALUE_PARAMETER" && it.children.any { token -> token.kind == "VAL_KEYWORD" || token.kind == "VAR_KEYWORD" } }
-            members[ownerKey(node)] = direct.filter { id(it) != null }.groupBy { text(id(it)!!) }
+            val key = ownerKey(node)
+            direct.singleOrNull { it.kind == "OBJECT_DECLARATION" && modifier(it, "COMPANION_KEYWORD") }
+                ?.let { companionObjects[key] = it }
+            members[key] = direct.filter { id(it) != null }.groupBy { text(id(it)!!) }
         }
         val function = when (node.kind) { "CLASS", "OBJECT_DECLARATION" -> false; "FUN", "FUNCTION_LITERAL" -> true; else -> inFunction }
         node.children.forEach { collect(it, function) }
@@ -76,22 +87,32 @@ internal class LocalTypeAnalysis(
         val key = ownerKey(owner)
         if (key in seen) return emptyList()
         val next = seen + key
-        val direct = members[key]?.get(name).orEmpty().filter { !extension(it) &&
-            (owner.kind == "OBJECT_DECLARATION" || if (receiver.instance) it.kind !in staticKinds else it.kind in staticKinds) }
-        if (direct.isNotEmpty()) return direct
-        if (!receiver.instance) {
-            val companion = owner.children.firstOrNull { it.kind == "CLASS_BODY" }?.children?.singleOrNull {
-                it.kind == "OBJECT_DECLARATION" && modifier(it, "COMPANION_KEYWORD") }
-            if (companion != null) {
-                // Anonymous companions have no identifier, so use their body directly.
-                val found = companion.children.firstOrNull { it.kind == "CLASS_BODY" }?.children.orEmpty()
-                    .filter { id(it)?.let(::text) == name && !extension(it) }
-                if (found.isNotEmpty()) return found
-            }
-            return emptyList()
+        val direct = members[key]?.get(name).orEmpty().filter {
+            val static = it.kind in staticKinds || it.start in companionMembers
+            !extension(it) && (owner.kind == "OBJECT_DECLARATION" || receiver.instance != static)
         }
+        if (direct.isNotEmpty()) return direct
+        if (!receiver.instance) return emptyList()
         return bases(owner).flatMap { member(Receiver(it, true), name, next) }
             .filter { !modifier(it, "PRIVATE_KEYWORD") }.distinctBy { id(it)?.start }
+    }
+
+    private fun selectedMember(receiver: Receiver?, expression: SyntaxNode, name: SyntaxNode): SyntaxNode? {
+        val member = text(name)
+        if (receiver == null) {
+            val token = expression.takeIf { it.kind == "REFERENCE_EXPRESSION" }?.let(::id) ?: return null
+            return index.companionExtensions.external(token, member).singleOrNull()
+        }
+        val owner = receiver.owner
+        fun visible(node: SyntaxNode) = name.start in owner.start until owner.end ||
+            !(modifier(node, "PRIVATE_KEYWORD") || modifier(node, "PROTECTED_KEYWORD"))
+        val direct = lookup(receiver, member).filter(::visible)
+        if (direct.isNotEmpty() || receiver.instance) return direct.singleOrNull()
+        val extensions = index.companionExtensions.members(owner, member)
+        if (extensions.isNotEmpty()) return extensions.singleOrNull()
+        // A traditional companion object is considered after direct members and companion extensions.
+        val companion = companionObjects[ownerKey(owner)]?.takeIf(::visible) ?: return null
+        return lookup(Receiver(companion, false), member).singleOrNull(::visible)
     }
 
     private fun stable(key: Int): Boolean {
@@ -109,13 +130,13 @@ internal class LocalTypeAnalysis(
         return target
     }
 
-    private fun value(node: SyntaxNode, facts: Map<Int, Receiver>, seen: Set<Int> = emptySet()): Receiver? {
+    private fun value(node: SyntaxNode, facts: Map<Int, Receiver>, seen: Set<Int> = emptySet(), errorSafe: Boolean = false): Receiver? {
         val key = id(node)?.start ?: return null
         if (key in seen) return null
         facts[key]?.let { return it }
         if (node.kind in ownerKinds) return Receiver(node, false)
         if (node.kind == "TYPEALIAS") return typePath(node.declaredTypePath())?.let { Receiver(it, false) }
-        val annotation = node.declaredTypePath()
+        val annotation = node.declaredTypePath(errorSafe)
         // An explicit (even external) type takes precedence over initializer guesses.
         if (annotation != null) {
             if (!annotatedTypes.containsKey(key)) annotatedTypes[key] = typePath(annotation)
@@ -124,31 +145,31 @@ internal class LocalTypeAnalysis(
         if (node.kind != "PROPERTY" || node.children.none { it.kind == "VAL_KEYWORD" } ||
             node.children.any { it.kind == "PROPERTY_ACCESSOR" || it.kind == "BY_KEYWORD" }) return null
         knownValues[key]?.let { return it }
-        return initializer(node)?.let { expression(it, null, facts, seen + key) }
+        return initializer(node)?.let { expression(it, null, facts, seen + key, errorSafe) }
     }
 
-    private fun expression(node: SyntaxNode, owner: SyntaxNode?, facts: Map<Int, Receiver>, seen: Set<Int> = emptySet()): Receiver? = when (node.kind) {
-        "REFERENCE_EXPRESSION" -> node.children.firstOrNull { it.kind == "IDENTIFIER" }?.let { referenced(it, owner) }?.let { value(it, facts, seen) }
+    private fun expression(node: SyntaxNode, owner: SyntaxNode?, facts: Map<Int, Receiver>, seen: Set<Int> = emptySet(), errorSafe: Boolean = false): Receiver? = when (node.kind) {
+        "REFERENCE_EXPRESSION" -> node.children.firstOrNull { it.kind == "IDENTIFIER" }?.let { referenced(it, owner) }?.let { value(it, facts, seen, errorSafe) }
         "THIS_EXPRESSION" -> if (node.children.any { it.kind == "LABEL_QUALIFIER" }) null else owner?.let { Receiver(it, true) }
-        "PARENTHESIZED" -> composites(node).singleOrNull()?.let { expression(it, owner, facts, seen) }
+        "PARENTHESIZED" -> composites(node).singleOrNull()?.let { expression(it, owner, facts, seen, errorSafe) }
         "BINARY_WITH_TYPE" -> typePath(node.children.firstOrNull { it.kind == "TYPE_REFERENCE" }?.navigationPath())?.let { Receiver(it, true) }
         "CALL_EXPRESSION" -> {
             val callee = node.children.firstOrNull { it.kind == "REFERENCE_EXPRESSION" }
             val target = callee?.children?.firstOrNull { it.kind == "IDENTIFIER" }?.let { binding(it) }?.let { declarations[it] }
             if (target?.kind == "CLASS" || target?.kind == "TYPEALIAS") value(target, facts, seen)?.copy(instance = true) else null
         }
-        "DOT_QUALIFIED_EXPRESSION", "SAFE_ACCESS_EXPRESSION" -> {
+        in qualifiedAccessKinds -> {
             val parts = composites(node)
             if (parts.size != 2) null else {
-                val receiver = expression(parts[0], owner, facts, seen)
+                val receiver = expression(parts[0], owner, facts, seen, errorSafe = node.kind == "ERROR_SAFE_ACCESS_EXPRESSION")
                 val selector = if (parts[1].kind == "CALL_EXPRESSION") parts[1].children.firstOrNull { it.kind == "REFERENCE_EXPRESSION" } else parts[1]
                 val name = selector?.children?.firstOrNull { it.kind == "IDENTIFIER" }
-                val selected = if (receiver != null && name != null) lookup(receiver, text(name)).singleOrNull() else null
-                if (selected != null && name != null) {
+                val selected = name?.let { selectedMember(receiver, parts[0], it) }
+                if (selected != null) {
                     id(selected)?.let { paint(name.start, it.start) }
                     if (parts[1].kind == "CALL_EXPRESSION") {
                         if (selected.kind == "CLASS" || selected.kind == "TYPEALIAS") value(selected, facts, seen)?.copy(instance = true) else null
-                    } else value(selected, facts, seen)
+                    } else value(selected, facts, seen, errorSafe)
                 } else null
             }
         }
@@ -176,7 +197,7 @@ internal class LocalTypeAnalysis(
         if (node.children.isEmpty()) return
         val currentOwner = when {
             node.kind in ownerKinds -> node
-            node.kind == "FUNCTION_LITERAL" -> null
+            node.kind == "FUNCTION_LITERAL" || node.kind == "COMPANION_BLOCK" || node.isCompanionExtension() -> null
             (node.kind == "FUN" || node.kind == "PROPERTY") && extension(node) ->
                 typePath(node.children.takeWhile { it.kind != "DOT" }.lastOrNull { it.kind == "TYPE_REFERENCE" }?.navigationPath())
             else -> owner
@@ -213,12 +234,17 @@ internal class LocalTypeAnalysis(
             }
             return
         }
-        for (child in node.children) visit(child, currentOwner, currentFacts,
-            node.kind in qualifiedKinds && child.kind in qualifiedKinds, node.kind)
+        for (child in node.children) {
+            // In r.f(x), look up f only on r. The argument x still sees the enclosing scope.
+            val selector = qualifiedChild && node.kind == "CALL_EXPRESSION" && child.kind == "REFERENCE_EXPRESSION"
+            val qualified = node.kind in qualifiedAccessKinds && (child.kind in qualifiedAccessKinds ||
+                child.kind == "CALL_EXPRESSION" && child.start > node.start)
+            visit(child, if (selector) null else currentOwner, currentFacts, qualified, node.kind)
+        }
         if (node.kind == "REFERENCE_EXPRESSION" && parentKind !in nonLexicalParents && currentOwner != null) {
             node.children.firstOrNull { it.kind == "IDENTIFIER" }?.let { referenced(it, currentOwner) }
         }
-        if (node.kind in qualifiedKinds && !qualifiedChild) expression(node, currentOwner, currentFacts)
+        if (node.kind in qualifiedAccessKinds && !qualifiedChild) expression(node, currentOwner, currentFacts)
         if (node.kind == "DOT_QUALIFIED_EXPRESSION") {
             val parts = composites(node)
             val receiver = parts.firstOrNull()
@@ -229,7 +255,7 @@ internal class LocalTypeAnalysis(
             if (parts.size == 2 && plain) {
                 if (selector?.kind == "REFERENCE_EXPRESSION") plainReceiverPaths.add(node.end)
                 if (selector?.kind in setOf("CALL_EXPRESSION", "REFERENCE_EXPRESSION")) {
-                    val segment = if (receiver?.kind == "REFERENCE_EXPRESSION") receiver else receiver?.children?.lastOrNull { it.children.isNotEmpty() }
+                    val segment = if (receiver.kind == "REFERENCE_EXPRESSION") receiver else receiver.children.lastOrNull { it.children.isNotEmpty() }
                     segment?.let(::id)?.let(qualifiedReceiver)
                 }
             }
@@ -249,5 +275,4 @@ internal class LocalTypeAnalysis(
 private val ownerKinds = setOf("CLASS", "OBJECT_DECLARATION")
 private val staticKinds = setOf("CLASS", "OBJECT_DECLARATION", "TYPEALIAS", "ENUM_ENTRY")
 private val declarationKinds = staticKinds + setOf("PROPERTY", "VALUE_PARAMETER", "FUN")
-private val qualifiedKinds = setOf("DOT_QUALIFIED_EXPRESSION", "SAFE_ACCESS_EXPRESSION")
-private val nonLexicalParents = qualifiedKinds + setOf("USER_TYPE", "CALLABLE_REFERENCE_EXPRESSION", "VALUE_ARGUMENT_NAME", "IMPORT_DIRECTIVE", "PACKAGE_DIRECTIVE")
+private val nonLexicalParents = navigationKinds + setOf("VALUE_ARGUMENT_NAME", "IMPORT_DIRECTIVE", "PACKAGE_DIRECTIVE", "DESTRUCTURING_DECLARATION_ENTRY")

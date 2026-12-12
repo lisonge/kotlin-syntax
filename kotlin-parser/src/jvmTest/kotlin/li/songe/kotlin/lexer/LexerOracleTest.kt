@@ -36,7 +36,8 @@ class LexerOracleTest {
             "\"\"\"raw ${'$'}{1 + 2}\ntext\"\"\"", "${'$'}${'$'}\"prefix ${'$'}x ${'$'}${'$'}name\"",
             "val `odd name` = 0xFFuL; val a = 1..2; val b = 1..<2",
             "'a' '\\n' '\\u1234' 'broken", "😀 𐐀 \uD800 \uDC00", "`unterminated\nnext",
-            "plugins { kotlin(\"jvm\") version \"2.4.21\" }",
+            "plugins { kotlin(\"jvm\") version \"2.5.0\" }",
+            "typealias Result = Value | Failure", "a|.b || c | .d |> e",
             "context(x: String) fun f() = x", "!in !is as? ?. ?: !! :: === !== -> =>",
             "class interface object fun val var typealias true false null this super return break continue",
             "0 00 0b101 0xCAFE 1_000 1.2e-3F .5 123u 123UL // comment\r\n"
@@ -56,7 +57,7 @@ class LexerOracleTest {
         val output = File("build/oracle/lexer.json")
         output.parentFile.mkdirs()
         output.writeText(fixtures.joinToString(",", "[", "]"))
-        println("Compared ${fixtures.size} inputs with Kotlin 2.4.21; exported WASM fixtures to $output")
+        println("Compared ${fixtures.size} inputs with Kotlin ${org.jetbrains.kotlin.config.KotlinCompilerVersion.VERSION}; exported WASM fixtures to $output")
     }
 
     private fun escape(text: String): String = text.map { c ->

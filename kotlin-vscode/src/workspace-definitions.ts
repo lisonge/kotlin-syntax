@@ -21,10 +21,11 @@ export class WorkspaceDefinitions {
   clear() { this.workspace.clear(); }
   dispose() { this.workspace.dispose(); }
 
-  async resolve(document: VSCode.TextDocument, links: VSCode.DefinitionLink[], signal: AbortSignal, token: VSCode.CancellationToken, offset?: number, implementation = false): Promise<VSCode.DefinitionLink[]> {
+  async resolve(document: VSCode.TextDocument, links: VSCode.DefinitionLink[], signal: AbortSignal, token: VSCode.CancellationToken,
+    offset?: number, { implementation = false, needsWorkspace = false }: { implementation?: boolean; needsWorkspace?: boolean } = {}): Promise<VSCode.DefinitionLink[]> {
     if (signal.aborted || token.isCancellationRequested || !vscode.workspace.getWorkspaceFolder(document.uri)) return links;
-    // Local bindings need no metadata request or workspace search.
-    if (links.length && !links.some(link => /^\s*import\b/.test(document.getText(link.targetRange)) ||
+    // A class-qualified companion candidate can be shadowed by a higher-priority external declaration.
+    if (links.length && !needsWorkspace && !links.some(link => /^\s*import\b/.test(document.getText(link.targetRange)) ||
       (offset !== undefined && link.targetSelectionRange?.contains(document.positionAt(offset))))) return links;
     const version = document.version;
     const json = await this.client.symbols({ key: document.uri.toString(), source: document.getText(), version, script: document.uri.path.endsWith('.kts') }, signal, offset);
@@ -94,6 +95,6 @@ export class WorkspaceDefinitions {
         targetSelectionRange: new vscode.Range(target.positionAt(d.nameStart), target.positionAt(d.nameEnd)),
         ...(origin ? { originSelectionRange: new vscode.Range(document.positionAt(origin[0]), document.positionAt(origin[1])) } : {}) });
     }
-    return results;
+    return needsWorkspace && !results.length ? links : results;
   }
 }

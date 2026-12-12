@@ -4,6 +4,7 @@ import li.songe.kotlin.parsing.IncrementalDocument
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertContentEquals
+import kotlin.test.assertNotEquals
 
 class LocalNavigationTest {
     @Test fun fileDeclarationsAcrossUnknownReceivers() {
@@ -46,6 +47,86 @@ class LocalNavigationTest {
         check("class User { private fun «save»() {}; fun f(user: User) = user.‹save›() }")
         check("object Store { private object Inner { fun save() {} } }; fun f() = Store.Inner.‹save›()")
         check("class User { fun save() {} }; fun User() = 1; fun f() { val user = User(); user.‹save›() }")
+    }
+
+    @Test fun errorSafeAccessAndUnionReferences() {
+        check("class «Missing»; fun f(u: User | ‹Missing›) = u")
+        check("class User(val «name»: String); fun f(u: User | Missing) = u|.‹name›")
+        check("class User(val name: String); fun f(u: User | Missing) = u.‹name›")
+        check("class User { fun «save»() {} }; class Box(val u: User | Missing); fun f(b: Box) = b.u|.‹save›()")
+        check("class User { fun «save»() {} }; class Box(val u: User); fun f(b: Box | Missing) = b|.u.‹save›()")
+        check("fun foo() = 1; fun f(u: External | Missing) = u|.‹foo›()")
+        check("fun f(«x»: Int, u: External | Missing) = u|.foo(‹x›)")
+    }
+
+    @Test fun companionBlocksAndExtensionsUseClassIdentity() {
+        check("class User { companion { fun «create»() = User() } }; val u = User.‹create›()")
+        check("class User { companion { val «kind» = 1 } }; val k = User::‹kind›")
+        check("class User { companion { fun create() = User() } }; fun f(u: User) = u.‹create›()")
+        check("class User { companion { private fun create() = User() } }; val u = User.‹create›()")
+        check("class User; companion fun User.«create»() = User(); val u = User.‹create›()")
+        check("class User; companion fun User.create(«id»: Int) = User(); val u = User.create(‹id› = 1)")
+        check("class User; companion val User.«kind» get() = 1; val x = User.‹kind›")
+        check("class User; companion fun User.create() = User(); fun f(u: User) = u.‹create›()")
+        check("class User; companion fun User.create() = User(); fun f() { class User; User.‹create›() }")
+        check("class User; companion fun User.create() = User(); fun f(User: User) = User.‹create›()")
+        check("class User { companion { fun «create»() {} } }; companion fun User.create() {}; val x = User.‹create›()")
+        check("class User { companion object { fun create() {} } }; companion fun User.«create»() {}; val x = User.‹create›()")
+        check("class A { class User }; companion fun A.User.«create»() {}; val x = A.User.‹create›()")
+        check("class User; typealias Account = User; companion fun Account.«create»() {}; val x = User.‹create›()")
+        check("companion fun String.«create»() = 1; val x = String.‹create›()")
+        check("import lib.User as U; companion fun U.«create»() = 1; val x = U.‹create›()")
+        check("import lib.User; companion fun User.create() = 1; fun f(User: Any) = User.‹create›()")
+        check("class User(val id: Int) { companion { fun create() = this.‹id› } }")
+    }
+
+    @Test fun workspaceMayOverrideQualifiedCompanionCandidates() {
+        fun verify(source: String, expected: Boolean, vararg names: String) {
+            val document = IncrementalDocument(source)
+            for (name in names) {
+                val offset = source.lastIndexOf(name)
+                assertEquals(expected, document.definitionNeedsWorkspace(offset), "$name in $source")
+                assertEquals(listOf(source.indexOf(name)), document.definitionsAt(offset).map { it.nameStart }, source)
+                assertEquals(expected, document.definitionNeedsWorkspace(offset), source)
+                if (expected) assertNotEquals("null", document.navigationQueryAt(offset), source)
+            }
+        }
+        verify("import lib.User as U; companion fun U.make(id: Int) = 1; val u = U.make(id = 1)", true, "make", "id")
+        verify("companion val String.kind get() = 1; val k = String.kind", true, "kind")
+        verify("class C { companion object { val kind = 1 } }; val k = C.kind", true, "kind")
+        verify("class C { companion object { val kind = 1 } }; val k = C.Companion.kind", false, "kind")
+        check("class C { companion «object» { val kind = 1 } }; val k = C.‹Companion›.kind")
+        val named = "class C { companion object Maker { fun make(id: Int) {} } }; "
+        verify(named + "val x = C.make(id = 1)", true, "make", "id")
+        verify(named + "val x = C::make", true, "make")
+        verify(named + "val x = C.Maker.make(id = 1)", false, "make", "id")
+        verify("class C { companion { fun make(id: Int) {} } }; val x = C.make(id = 1)", false, "make", "id")
+        verify("class C; companion fun C.make(id: Int) {}; val x = C.make(id = 1)", false, "make", "id")
+        verify("class C { fun make(id: Int) {} }; fun f(c: C) = c.make(id = 1)", false, "make", "id")
+        verify("fun make(id: Int) {}; val x = make(id = 1)", false, "make", "id")
+    }
+
+    @Test fun workspaceHintTracksTheSelectedOffsetAndEdits() {
+        val source = "class C { companion object { fun make(id: Int) {} } }; val x = C.make(other = 1)"
+        val document = IncrementalDocument(source)
+        val offset = source.lastIndexOf("make")
+        assertEquals(true, document.definitionNeedsWorkspace(offset))
+        assertEquals(false, document.definitionNeedsWorkspace(source.indexOf("other")))
+        assertEquals(false, document.definitionNeedsWorkspace(source.indexOf("make")))
+        assertEquals(true, document.definitionNeedsWorkspace(offset))
+        val start = source.indexOf("object")
+        document.edit(start, start + 6, "      ")
+        assertEquals(false, document.definitionNeedsWorkspace(offset))
+        assertEquals(source.indexOf("make"), document.definitionsAt(offset).single().nameStart)
+    }
+
+    @Test fun destructuringSelectsOnlyThePropertyOnTheKnownValue() {
+        check("class P(val «x»: Int); fun f(p: P) { val x = 1; (val left = ‹x›) = p }")
+        check("class P(val «x»: Int); fun f() { (val left = ‹x›) = P(1) }")
+        check("class P { val «x» = 1 }; fun f() { val p = P(); (val left = ‹x›) = p }")
+        check("class P { private val x = 1 }; fun f(p: P) { (val left = ‹x›) = p }")
+        check("class P { fun x() {} }; fun f(p: P) { (val left = ‹x›) = p }")
+        check("class P(val x: Int); fun load(): P = TODO(); fun f() { (val left = ‹x›) = load() }")
     }
 
     @Test fun memberReferencesAndReceiverCandidates() {

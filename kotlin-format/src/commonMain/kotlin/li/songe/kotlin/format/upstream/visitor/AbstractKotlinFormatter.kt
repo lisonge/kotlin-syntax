@@ -57,6 +57,10 @@ abstract class AbstractKotlinFormatter(
     formatIntersectionType(type)
   }
 
+  override fun visitUnionType(type: KtUnionType) {
+    formatUnionType(type)
+  }
+
   override fun visitTypeProjection(type: KtTypeProjection) {
     formatTypeProjection(type)
   }
